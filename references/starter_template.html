@@ -30,10 +30,13 @@ body{
 .slide{
   position:absolute;inset:0;padding:28px 44px 58px;
   display:flex;flex-direction:column;justify-content:center;align-items:center;
-  opacity:0;pointer-events:none;transform:translateY(10px);
-  transition:opacity .32s ease,transform .32s ease;
+  opacity:0;pointer-events:none;visibility:hidden;transform:translateY(10px);
+  transition:opacity .32s ease,transform .32s ease,visibility 0s linear .32s;
 }
-.slide.active{opacity:1;pointer-events:auto;transform:translateY(0)}
+.slide.active{
+  opacity:1;pointer-events:auto;visibility:visible;transform:translateY(0);
+  transition:opacity .32s ease,transform .32s ease,visibility 0s linear 0s;
+}
 .slide-inner{width:min(1260px,100%);margin:0 auto;display:flex;flex-direction:column;align-items:center}
 
 h1{font-family:var(--hand);font-weight:700;font-size:clamp(42px,5.6vw,78px);line-height:1.18;margin:0;text-align:center}
@@ -87,9 +90,19 @@ thead th{font-weight:600;color:var(--muted);border-top:1.5px solid var(--ink);bo
 .num{text-align:right}
 tr.us td{color:var(--fh);font-weight:600}
 
-/* Minimal Corner Pager & Progress Line */
+/* Minimal Corner Pager, Presenter Cue Badge & Progress Line */
 .progress-bar{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(29,33,41,.07);z-index:20}
 .progress-fill{height:100%;background:var(--fhbar);width:0;transition:width .3s ease}
+.cue-badge{
+  position:fixed;left:20px;bottom:14px;z-index:25;
+  display:flex;align-items:center;gap:8px;max-width:min(64vw,720px);
+  background:rgba(255,255,255,.92);border:1px solid var(--hair);border-radius:99px;
+  padding:5px 13px 5px 10px;font-size:12.5px;line-height:1.35;color:var(--ink);
+  backdrop-filter:blur(4px);
+}
+.cue-badge[hidden]{display:none}
+.cue-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none}
+.cue-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pager{
   position:fixed;right:20px;bottom:14px;z-index:25;display:flex;align-items:center;gap:6px;
   background:rgba(255,255,255,.94);border:1px solid var(--hair);border-radius:99px;padding:4px 10px;
@@ -117,28 +130,51 @@ tr.us td{color:var(--fh);font-weight:600}
 </defs></svg>
 
 <main class="deck">
-  <!-- Mix & match slides freely based on spoken script (Hero / Pure-Vector Story / Live Simulator / Chart / Proof Screenshot) -->
-  <section class="slide active" id="slide-1"><div class="slide-inner">
+  <!-- Mix & match slides freely based on spoken script (see references/component_cheatsheet.md) -->
+  <section class="slide active" id="slide-1" data-cue="说到「为什么需要这套方法」→ 开屏切入"><div class="slide-inner">
     <h1>{{HOOK_TITLE}}</h1>
+    <p class="csub">{{HOOK_SUBTITLE}}</p>
+  </div></section>
+
+  <section class="slide" id="slide-2" data-cue="说到「对比旧做法与新方案」→ 切本页" aria-hidden="true" inert><div class="slide-inner">
+    <h2><span>{{SECTION_TITLE}}</span></h2>
+    <p class="csub">{{SECTION_SUMMARY}}</p>
   </div></section>
 </main>
 
 <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+<aside class="cue-badge" id="cueBadge" role="status" aria-live="polite" hidden>
+  <span class="cue-dot" aria-hidden="true"></span>
+  <span class="cue-text" id="cueText"></span>
+</aside>
 <nav class="pager" aria-label="翻页控制">
   <button id="replaySlideBtn" type="button" title="重播当前页 (R)">↺</button>
   <button id="prevSlideBtn" type="button" title="上一页">‹</button>
-  <span id="pgNum">01 / 01</span>
+  <span id="pgNum">01 / 02</span>
   <button id="nextSlideBtn" type="button" title="下一页">›</button>
 </nav>
 
 <script>
-// Minimal 16:9 Slide Controller (wire makeStoryPlayer instances from references/vector_story_engine.md)
+// Minimal 16:9 Slide Controller + Hidden-by-Default Presenter Cue Badge (press N to toggle)
 (function(){
   const slides = Array.from(document.querySelectorAll('.slide'));
   const pgNum = document.getElementById('pgNum');
   const progressFill = document.getElementById('progressFill');
-  let cur = 0, lock = 0;
+  const cueBadge = document.getElementById('cueBadge');
+  const cueText = document.getElementById('cueText');
+  let cur = 0, lock = 0, cueVisible = false;
 
+  function isTypingTarget(target){
+    if(!target || !(target instanceof Element)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable || Boolean(target.closest('[contenteditable="true"]'));
+  }
+  function updateCue(idx){
+    if(!cueBadge || !cueText) return;
+    const raw = (slides[idx].getAttribute('data-cue') || '').trim();
+    cueText.textContent = raw || ('第 ' + String(idx + 1).padStart(2, '0') + ' 页');
+    cueBadge.hidden = !cueVisible;
+  }
   function triggerSlide(idx){
     const el = slides[idx];
     el.querySelectorAll('.chart svg').forEach(sv => {
@@ -152,18 +188,27 @@ tr.us td{color:var(--fh);font-weight:600}
   function go(idx){
     if(idx < 0 || idx >= slides.length) return;
     cur = idx;
-    slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+    slides.forEach((s, i) => {
+      const on = i === idx;
+      s.classList.toggle('active', on);
+      s.setAttribute('aria-hidden', String(!on));
+      s.toggleAttribute('inert', !on);
+    });
     pgNum.textContent = String(idx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
     progressFill.style.width = ((idx + 1) / slides.length * 100) + '%';
+    updateCue(idx);
     triggerSlide(idx);
   }
   document.getElementById('prevSlideBtn').addEventListener('click', () => go(cur - 1));
   document.getElementById('nextSlideBtn').addEventListener('click', () => go(cur + 1));
   document.getElementById('replaySlideBtn').addEventListener('click', () => triggerSlide(cur));
   window.addEventListener('keydown', e => {
+    if(isTypingTarget(e.target)) return;
+    if(e.metaKey || e.ctrlKey || e.altKey) return;
     if(e.key === 'ArrowRight' || e.key === 'PageDown'){ e.preventDefault(); go(cur + 1); }
     else if(e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); go(cur - 1); }
     else if(e.key === 'r' || e.key === 'R'){ triggerSlide(cur); }
+    else if(e.key === 'n' || e.key === 'N'){ cueVisible = !cueVisible; updateCue(cur); }
     else if(e.key >= '1' && e.key <= '9'){ const n = Number(e.key) - 1; if(n < slides.length) go(n); }
   });
   window.addEventListener('wheel', e => {
