@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{PAGE_TITLE}}</title>
+<style>
+:root{
+  --bg:#ffffff; --grid:#e3ebf6; --ink:#1d2129; --muted:#5a606c; --hair:#d5d9df;
+  --accent:#e5383f; --fh:#b31b4a; --fhbar:#f8436f; --hl:#ffe872; --bar:#c7ccd3;
+  --pen:url(#fhp);
+  --fhg:linear-gradient(90deg,#ff8a2a 0%,#ff4a4a 22%,#ff4d8d 42%,#d43dd0 58%,#7a4dff 76%,#3a78ff 100%);
+  --hand:"Kaiti SC","STKaiti","BiauKai","Bradley Hand","PingFang SC",cursive;
+  --ui:"PingFang SC","Songti SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%}
+body{
+  background:var(--bg);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:26px 26px;
+  color:var(--ink);
+  font-family:var(--ui);
+  -webkit-font-smoothing:antialiased;
+}
+
+/* 16:9 Full-Screen Slide Deck */
+.deck{position:relative;width:100vw;height:100vh}
+.slide{
+  position:absolute;inset:0;padding:28px 44px 58px;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;
+  opacity:0;pointer-events:none;transform:translateY(10px);
+  transition:opacity .32s ease,transform .32s ease;
+}
+.slide.active{opacity:1;pointer-events:auto;transform:translateY(0)}
+.slide-inner{width:min(1260px,100%);margin:0 auto;display:flex;flex-direction:column;align-items:center}
+
+h1{font-family:var(--hand);font-weight:700;font-size:clamp(42px,5.6vw,78px);line-height:1.18;margin:0;text-align:center}
+h1 em{font-style:normal;color:var(--accent);position:relative;display:inline-block}
+h1 em svg{position:absolute;inset:-4% -14% -10% -14%;width:128%;height:114%;overflow:visible}
+h1 em ellipse{fill:none;stroke:var(--accent);stroke-width:3.5;vector-effect:non-scaling-stroke;filter:url(#rough)}
+h2{font-family:var(--hand);font-weight:700;font-size:clamp(26px,2.9vw,38px);line-height:1.36;margin:0 0 14px;text-align:center}
+h2 span{background:linear-gradient(transparent 56%,var(--hl) 56%);padding-inline:8px}
+
+/* Open-Grid Pure-Vector Story Stage (zero outer card frames) */
+.story-svg{width:min(1080px,100%);height:auto;max-height:54vh;display:block;margin:0 auto;overflow:visible}
+.story-svg .pen2{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.story-svg .box2{fill:#fff;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.story-svg .face{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round}
+.story-svg .eye{fill:var(--ink)}
+.story-svg .hand{fill:#fff;stroke:var(--ink);stroke-width:2.4}
+.story-svg .lbl{font-family:var(--hand);fill:var(--ink);font-weight:700}
+.story-svg .lbl.g{fill:var(--muted);font-weight:600}
+.story-svg .lbl.cage{fill:#c81e32}
+.story-svg .lbl.ok{fill:#16794a}
+.story-svg .lbl.blu{fill:#1842b8}
+.story-svg .lbl.red{fill:var(--pen)}
+.story-svg .dr{stroke-dasharray:1;stroke-dashoffset:1}
+.story-svg .fill-note{fill:#fff6bf} .story-svg .fill-bad{fill:#fff0f2}
+.story-svg .fill-ok{fill:#eaf9f0} .story-svg .fill-sky{fill:#eef5ff} .story-svg .fill-coin{fill:#ffd84d}
+
+.capw{text-align:center;margin-top:8px;min-height:66px}
+.cap{font-family:var(--hand);font-size:clamp(22px,2.3vw,30px);font-weight:700;line-height:1.32;margin:0}
+.cap .r{color:#e5383f}
+.cap.f{background:var(--fhg);-webkit-background-clip:text;background-clip:text;color:transparent}
+.csub{font-size:14px;color:var(--muted);margin:4px auto 0;max-width:760px}
+.dots{display:flex;justify-content:center;gap:8px;margin-top:8px}
+.dots i{width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted);display:block}
+.dots i.on{background:var(--muted)} .dots i.now{background:var(--ink);border-color:var(--ink);transform:scale(1.25)}
+.story-ctl{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px}
+.btn-play{border:none;background:var(--ink);color:#fff;font-size:12.5px;font-weight:700;padding:6px 14px;border-radius:99px;cursor:pointer}
+.btn-step{border:1px solid var(--hair);background:#fff;color:var(--muted);font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:99px;cursor:pointer}
+.btn-step.now{border-color:var(--fh);background:#fff3f6;color:var(--fh)}
+
+/* Growing Hand-Drawn Bar Chart (never attach #rough to animated bars if high count) */
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart rect{stroke:var(--ink);stroke-width:1.6;transform-box:fill-box;transform-origin:50% 100%;transition:transform .95s cubic-bezier(.22,.8,.25,1.04)}
+.chart svg.down rect{transform:scaleY(0)}
+.axis{stroke:var(--ink);stroke-width:2;fill:none;filter:url(#rough)}
+.bv{fill:url(#hatch)} .bf{fill:var(--fhbar)} .b4{fill:url(#dots)}
+
+/* Academic 3-Line Table */
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums;border-bottom:1.5px solid var(--ink);background:#fff}
+th,td{text-align:left;padding:8px 14px 8px 0;white-space:nowrap}
+thead th{font-weight:600;color:var(--muted);border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink)}
+.num{text-align:right}
+tr.us td{color:var(--fh);font-weight:600}
+
+/* Minimal Corner Pager & Progress Line */
+.progress-bar{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(29,33,41,.07);z-index:20}
+.progress-fill{height:100%;background:var(--fhbar);width:0;transition:width .3s ease}
+.pager{
+  position:fixed;right:20px;bottom:14px;z-index:25;display:flex;align-items:center;gap:6px;
+  background:rgba(255,255,255,.94);border:1px solid var(--hair);border-radius:99px;padding:4px 10px;
+  font-family:var(--mono);font-size:12px;color:var(--muted);
+}
+.pager button{border:none;background:transparent;color:var(--ink);cursor:pointer;padding:2px 6px;font-size:14px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="fhp" x1="0%" y1="0%" x2="100%" y2="0%">
+    <stop offset="0%" stop-color="#ff8a2a"/><stop offset="30%" stop-color="#ff4d8d"/>
+    <stop offset="68%" stop-color="#7a4dff"/><stop offset="100%" stop-color="#3a78ff"/>
+  </linearGradient>
+  <filter id="rough" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="7" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6"/>
+  </filter>
+  <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
+    <rect width="6" height="6" fill="#ffffff"/><line x1="0" y1="0" x2="0" y2="6" stroke="#8b919b" stroke-width="2"/>
+  </pattern>
+  <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse">
+    <rect width="5" height="5" fill="#ffffff"/><circle cx="2.5" cy="2.5" r="1.15" fill="#8b919b"/>
+  </pattern>
+</defs></svg>
+
+<main class="deck">
+  <!-- Mix & match slides freely based on spoken script (Hero / Pure-Vector Story / Live Simulator / Chart / Proof Screenshot) -->
+  <section class="slide active" id="slide-1"><div class="slide-inner">
+    <h1>{{HOOK_TITLE}}</h1>
+  </div></section>
+</main>
+
+<div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+<nav class="pager" aria-label="翻页控制">
+  <button id="replaySlideBtn" type="button" title="重播当前页 (R)">↺</button>
+  <button id="prevSlideBtn" type="button" title="上一页">‹</button>
+  <span id="pgNum">01 / 01</span>
+  <button id="nextSlideBtn" type="button" title="下一页">›</button>
+</nav>
+
+<script>
+// Minimal 16:9 Slide Controller (wire makeStoryPlayer instances from references/vector_story_engine.md)
+(function(){
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const pgNum = document.getElementById('pgNum');
+  const progressFill = document.getElementById('progressFill');
+  let cur = 0, lock = 0;
+
+  function triggerSlide(idx){
+    const el = slides[idx];
+    el.querySelectorAll('.chart svg').forEach(sv => {
+      sv.classList.add('down');
+      sv.querySelectorAll('rect').forEach((r, i) => r.style.transitionDelay = (i * 65) + 'ms');
+      void sv.getBoundingClientRect();
+      requestAnimationFrame(() => sv.classList.remove('down'));
+    });
+    // Call each page's player.setActive(idx === pageIdx) here
+  }
+  function go(idx){
+    if(idx < 0 || idx >= slides.length) return;
+    cur = idx;
+    slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+    pgNum.textContent = String(idx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
+    progressFill.style.width = ((idx + 1) / slides.length * 100) + '%';
+    triggerSlide(idx);
+  }
+  document.getElementById('prevSlideBtn').addEventListener('click', () => go(cur - 1));
+  document.getElementById('nextSlideBtn').addEventListener('click', () => go(cur + 1));
+  document.getElementById('replaySlideBtn').addEventListener('click', () => triggerSlide(cur));
+  window.addEventListener('keydown', e => {
+    if(e.key === 'ArrowRight' || e.key === 'PageDown'){ e.preventDefault(); go(cur + 1); }
+    else if(e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); go(cur - 1); }
+    else if(e.key === 'r' || e.key === 'R'){ triggerSlide(cur); }
+    else if(e.key >= '1' && e.key <= '9'){ const n = Number(e.key) - 1; if(n < slides.length) go(n); }
+  });
+  window.addEventListener('wheel', e => {
+    const now = Date.now();
+    if(now - lock < 620 || Math.abs(e.deltaY) < 24) return;
+    lock = now;
+    go(cur + (e.deltaY > 0 ? 1 : -1));
+  }, { passive: true });
+  go(0);
+})();
+</script>
+</body>
+</html>
