@@ -1,11 +1,11 @@
 ---
 name: explainer-notebook
-description: 为论文精读、AI 工具实操、工作流拆解、科普对比与演示汇报生成「实验室方格纸手绘笔记风」单文件高清互动 HTML（纯白淡蓝方格纸、6 类标准组件速查卡、纯矢量连续变形手绘动画、物理联动模拟器、动态生长手绘柱状图、高清实证原图、学术三线表、N 键演播触发词角标与交付前自动化画面质检）。默认适用于所有视频配套讲解页与普通演示网页；用户当次明确指定其他风格时按当次指定覆盖。
+description: 为论文精读、AI 工具实操、工作流拆解、科普对比与演示汇报生成「实验室方格纸手绘笔记风」单文件高清互动 HTML（纯白淡蓝方格纸、6 类标准组件速查卡 + 可选透明拆层轻视差组件、纯矢量连续变形手绘动画、物理联动模拟器、动态生长手绘柱状图、高清实证原图、学术三线表、N 键演播触发词角标与交付前自动化画面质检）。默认适用于所有视频配套讲解页与普通演示网页；用户当次明确指定其他风格时按当次指定覆盖。
 ---
 
-# Explainer Notebook（实验室手绘笔记讲解体系 v2.1）
+# Explainer Notebook（实验室手绘笔记讲解体系 v2.2）
 
-以实验室方格纸与手绘墨线为底层视觉识别，为论文解读、AI 工具拆解、工作流对比与录屏演示生成 **100% Retina 矢量高清、单文件离线可跑、零黑话、零 SaaS 杂物** 的互动 HTML。
+以实验室方格纸与手绘墨线为底层视觉识别，为论文解读、AI 工具拆解、工作流对比与录屏演示生成 **100% Retina 矢量高清、单文件离线可跑、零黑话、零 SaaS 杂物** 的互动 HTML。**默认主线仍坚持 v2.1 零依赖纯 SVG 矢量讲解体系**，无生图环境也可完整跑通全流程；v2.2 在此基础上按需提供**可选透明拆层轻视差增强模块**与本地拆层/打包脚本。
 
 核心原则：**锁住工艺下限（笔触语言、组件规范、物理动效、离线质量与自动质检门禁），放开创意上限（主角形态、视觉隐喻、组件组合与页面节奏随每期题材自由发挥）。**
 
@@ -16,7 +16,7 @@ description: 为论文精读、AI 工具实操、工作流拆解、科普对比�
 
 ## 2. 按叙事职责选组件与媒介（先查速查卡，不从零盲写）
 
-制作每一幕前，**优先查阅 [component_cheatsheet.md](references/component_cheatsheet.md)**，先按本页叙事职责从 6 类标准组件里选型并遵循字数/版式预算，再在创意位上做当期专属视觉隐喻：
+制作每一幕前，**优先查阅 [component_cheatsheet.md](references/component_cheatsheet.md)**，先按本页叙事职责从 6 类基础标准组件（及按需启用的可选组件 ⑦）里选型并遵循字数/版式预算，再在创意位上做当期专属视觉隐喻：
 
 | 叙事职责 | 推荐组件 / 媒介 | 明确禁区 |
 | :--- | :--- | :--- |
@@ -26,6 +26,7 @@ description: 为论文精读、AI 工具实操、工作流拆解、科普对比�
 | **实测基准对比、多维指标汇报** | **④ 动态生长手绘柱状图 + 学术三线表**（斜线 `hatch` / 点阵 `dots` / 主色实心 + 切页错峰生长） | `feTurbulence` 滤镜（`#rough`）仅限静态坐标轴与红圈，**严禁**挂在生长柱子或逐帧动画组上导致掉帧 |
 | **真实产品、论文原文、软件界面证据** | **⑤ 真机高清截图一屏汇总标注页**（宽 1600–2200px，高质量 WebP Base64 内联 + 百分比编号气泡与右侧图注） | **严禁**把多页 PDF 压成模糊低清截图；不给真图硬套伪手绘滤镜；禁止用固定像素坐标定位气泡 |
 | **方法论总结、可暂停截屏收藏模板** | **⑥ 高对比可收藏提示词卡**（2.5px 墨线外框 + 结构化参数块 + 正文 ≥ 15px + 四周 ≥ 15% 留白） | **严禁**塞成 20 行 11px 密字墙，导致视频压缩后无法阅读 |
+| **首屏 Hero 空间纵深 / 具象实物隐喻**（可选增强） | **⑦ 可选透明拆层轻视差页**（2–4 层真透明 WebP ≤ 150 KB + ≤ 24px 轻视差 + 前景锐利 HTML/SVG 数字 HUD，详见 [parallax_hero_guide.md](references/parallax_hero_guide.md) 与 `scripts/prepare_parallax_layers.py`） | **严禁**替代组件 ② 核心机理动画或改动组件 ⑤ 真机截图；**严禁**内联 MP4 视频或拿假透明白底硬叠 |
 | **可选具象氛围图或复杂生活场景隐喻**（非动态机理页） | 可按 [illustration_prompt_guide.md](references/illustration_prompt_guide.md) 生成纯白底高清无字手绘插画 | 仅作辅助配图，不拿静态生图替代核心机理动画 |
 
 ## 3. 六条工艺底线（锁下限）
@@ -47,15 +48,18 @@ description: 为论文精读、AI 工具实操、工作流拆解、科普对比�
 
 ## 5. 制作与自动化验收闭环（交付硬门禁）
 
-1. **起步复用底座**：开工前先读 [component_cheatsheet.md](references/component_cheatsheet.md)（6 类组件规格与字数预算）、[starter_template.html](references/starter_template.html)（16:9 整屏翻页、`data-cue` + `N` 键演播角标与方格纸底座）及 [vector_story_engine.md](references/vector_story_engine.md)（纯矢量连续动画引擎）。
-2. **交付前必跑自动画面质检（`scripts/qa_deck.mjs`）**：完成单文件 HTML 后，执行内置质检脚本（自动探测 Playwright / Puppeteer 或系统 Chromium，零额外依赖直接运行）：
+1. **起步复用底座**：开工前先读 [component_cheatsheet.md](references/component_cheatsheet.md)（6 类基础组件 + 可选组件 ⑦ 规格与字数预算）、[starter_template.html](references/starter_template.html)（16:9 整屏翻页、`data-cue` + `N` 键演播角标与轻量纯矢量方格纸底座）及 [vector_story_engine.md](references/vector_story_engine.md)（纯矢量连续动画引擎）。默认主线全程零生图依赖即可完成。
+2. **可选透明拆层准备（仅启用组件 ⑦ 时执行）**：遵循 [parallax_hero_guide.md](references/parallax_hero_guide.md) 三阶拆层路由——白底无重叠简图优先走 `python3 scripts/prepare_parallax_layers.py split` 零成本本地切层，大面积前后遮挡图由原生 RGBA 模型拆层后统一走 `python3 scripts/prepare_parallax_layers.py pack` 校验真透明、共享边界框裁切缩放并压成透明 WebP（2–4 层建议合计 ≤ 150 KB），目检 `qa_layers_composite.png` 无白边错位后再内联。
+3. **交付前必跑自动画面质检（`scripts/qa_deck.mjs`）**：完成单文件 HTML 后，执行内置质检脚本（自动探测 Playwright / Puppeteer 或系统 Chromium，零额外依赖直接运行）：
    ```bash
    node scripts/qa_deck.mjs path/to/deck.html --viewport 1440x810 --out-dir /tmp/deck-qa
    ```
-   脚本会逐页执行 **5 类检查 + 双时间点截图**：
+   脚本会逐页执行 **5 类基础检查 + 2 项内联图片/视差增强检查 + 双时间点截图**：
    - **单屏文字密度告警**（黄灯，可用 `--max-chars` 调节阈值）
+   - **单文件内联 `data:image/` 总字节数预算告警**（黄灯 `[inline_image_budget]`，默认 `300 KB`，可用 `--max-inline-image-kb` 调节，不阻断退出码）
    - **16:9 纵横向溢出与视口裁切检测**（红灯阻断）
    - **破图 / 外链 HTTP(S) CDN / 控制台与页面报错检测**（红灯阻断）
    - **全局重复 DOM ID / 非激活页可点击泄露 / 按钮事件串页检测**（红灯阻断）
+   - **可选视差容器（`[data-parallax-stage]` / `.px-stage-wrap`）图层完整性与容器内部裁切溢出检测**（红灯阻断；不含视差容器的页面零触发）
    - **每页动画中段（约 400ms）与终态（约 1000ms）截图输出**（`slide-XX-mid.png`、`slide-XX-end.png`）
-3. **清零阻断项并目视复核截图**：确认脚本退出码为 `0`（0 红灯阻断项），并逐张目视抽查中段与终态截图——确认无文字撞车、无已退场元素残影、无半透明未落位后，再正式交付最终单文件 HTML。
+4. **清零阻断项并目视复核截图**：确认脚本退出码为 `0`（0 红灯阻断项），并逐张目视抽查中段与终态截图——确认无文字撞车、无已退场元素残影、无半透明未落位后，再正式交付最终单文件 HTML。

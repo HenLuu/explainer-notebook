@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Explainer Notebook — Automated Deck QA Script (v2.1)
+ * Explainer Notebook — Automated Deck QA Script (v2.2)
  *
  * Checks a single-file HTML explainer deck in a real headless Chromium browser:
  *   1. Single-slide text density warning (yellow)
@@ -8,6 +8,8 @@
  *   3. Broken images, external HTTP(S) CDN resources, console/page errors (red blocker)
  *   4. Duplicate DOM IDs, exposed inactive-slide controls & cross-slide click bleed (red blocker)
  *   5. Mid-animation & end-state screenshots per slide for visual inspection
+ *   6. Optional parallax stage ([data-parallax-stage] / .px-stage-wrap) layer integrity & clip overflow (red blocker)
+ *   7. Single-file inline data:image/ total byte budget warning (yellow, default 300 KB)
  *
  * Engine auto-detection:
  *   Uses locally/globally installed Playwright or Puppeteer if available,
@@ -25,6 +27,7 @@ import { createRequire } from 'node:module';
 
 const DEFAULT_VIEWPORT = { width: 1440, height: 810 };
 const DEFAULT_MAX_CHARS = 240;
+const DEFAULT_MAX_INLINE_IMAGE_KB = 300;
 const DEFAULT_MID_MS = 400;
 const DEFAULT_END_MS = 1000;
 
@@ -32,16 +35,17 @@ function printHelp() {
   console.log(`Usage: node scripts/qa_deck.mjs <deck.html> [options]
 
 Options:
-  --viewport <WxH>     Viewport size in pixels (default: 1440x810)
-  --max-chars <N>      Warning threshold for visible non-whitespace chars per slide (default: 240)
-  --out-dir <dir>      Directory for mid/end PNG screenshots (default: system temp directory)
-  --mid-ms <ms>        Delay before mid-animation capture (default: 400)
-  --end-ms <ms>        Delay before end-state capture (default: 1000)
-  --browser <path>     Explicit Chromium/Chrome/Edge executable path
-  --engine <mode>      Driver mode: auto | cdp | playwright | puppeteer (default: auto)
-  --json               Print structured JSON report to stdout
-  --strict-warnings    Also exit non-zero when only yellow warnings are present
-  -h, --help           Show this help message
+  --viewport <WxH>            Viewport size in pixels (default: 1440x810)
+  --max-chars <N>             Warning threshold for visible non-whitespace chars per slide (default: 240)
+  --max-inline-image-kb <N>   Warning threshold for total inline data:image/ bytes in KB (default: 300)
+  --out-dir <dir>             Directory for mid/end PNG screenshots (default: system temp directory)
+  --mid-ms <ms>               Delay before mid-animation capture (default: 400)
+  --end-ms <ms>               Delay before end-state capture (default: 1000)
+  --browser <path>            Explicit Chromium/Chrome/Edge executable path
+  --engine <mode>             Driver mode: auto | cdp | playwright | puppeteer (default: auto)
+  --json                      Print structured JSON report to stdout
+  --strict-warnings           Also exit non-zero when only yellow warnings are present
+  -h, --help                  Show this help message
 
 Environment variables:
   CHROME_PATH / CHROMIUM_PATH / BROWSER_PATH / PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
@@ -53,6 +57,7 @@ function parseArgs(argv) {
     input: null,
     viewport: { ...DEFAULT_VIEWPORT },
     maxChars: DEFAULT_MAX_CHARS,
+    maxInlineImageKb: DEFAULT_MAX_INLINE_IMAGE_KB,
     outDir: null,
     midMs: DEFAULT_MID_MS,
     endMs: DEFAULT_END_MS,
@@ -78,6 +83,9 @@ function parseArgs(argv) {
     } else if (a === '--max-chars' && argv[i + 1]) {
       opts.maxChars = Math.max(20, Number(argv[++i]));
       if (!Number.isFinite(opts.maxChars)) throw new Error('Invalid --max-chars value');
+    } else if (a === '--max-inline-image-kb' && argv[i + 1]) {
+      opts.maxInlineImageKb = Math.max(1, Number(argv[++i]));
+      if (!Number.isFinite(opts.maxInlineImageKb)) throw new Error('Invalid --max-inline-image-kb value');
     } else if (a === '--out-dir' && argv[i + 1]) {
       opts.outDir = path.resolve(argv[++i]);
     } else if (a === '--mid-ms' && argv[i + 1]) {
@@ -1051,6 +1059,118 @@ async function probeActiveSlide(expectedIdx, maxChars) {
     }
   }
 
+  // 6. Optional parallax stage ([data-parallax-stage] / .px-stage-wrap) integrity & clip overflow
+  const parallaxIssues = [];
+  const parallaxStages = Array.from(root.querySelectorAll('[data-parallax-stage], .px-stage-wrap'));
+  if (parallaxStages.length > 0) {
+    const seenPx = new Set();
+    const pushPx = issue => {
+      const key = `${issue.stage}|${issue.kind}|${issue.target || ''}`;
+      if (!seenPx.has(key)) {
+        seenPx.add(key);
+        parallaxIssues.push(issue);
+      }
+    };
+
+    for (const stage of parallaxStages) {
+      if (isHiddenEl(stage)) continue;
+      const stageName = stage.getAttribute('data-parallax-stage');
+      const stageDesc = stage.tagName.toLowerCase() +
+        (stage.id ? `#${stage.id}` : stageName ? `[data-parallax-stage="${stageName}"]` : '.px-stage-wrap');
+      const sr = stage.getBoundingClientRect();
+
+      if (sr.width < 10 || sr.height < 10) {
+        pushPx({
+          stage: stageDesc,
+          kind: 'collapsed-stage',
+          message: `${stageDesc} collapsed to ${Math.round(sr.width)}x${Math.round(sr.height)}px`,
+        });
+        continue;
+      }
+
+      const stageImgs = Array.from(stage.querySelectorAll('img'));
+      if (stageImgs.length === 0) {
+        pushPx({
+          stage: stageDesc,
+          kind: 'missing-layers',
+          message: `${stageDesc} contains 0 <img> layers`,
+        });
+      }
+
+      for (const img of stageImgs) {
+        const layerLabel = img.getAttribute('data-layer') || img.getAttribute('alt') || 'img';
+        if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+          pushPx({
+            stage: stageDesc,
+            kind: 'broken-layer-image',
+            target: layerLabel,
+            message: `${stageDesc} layer "${layerLabel}" failed to load (naturalWidth=${img.naturalWidth})`,
+          });
+          continue;
+        }
+        if (!isHiddenEl(img)) {
+          const ir = img.getBoundingClientRect();
+          if (ir.width < 1 || ir.height < 1) {
+            pushPx({
+              stage: stageDesc,
+              kind: 'zero-size-layer',
+              target: layerLabel,
+              message: `${stageDesc} visible layer "${layerLabel}" rendered at 0px`,
+            });
+          }
+        }
+      }
+
+      // Check internal scroll/clipping overflow inside stage container
+      if (stage.clientWidth > 0 && stage.scrollWidth > stage.clientWidth + 4) {
+        pushPx({
+          stage: stageDesc,
+          kind: 'stage-clip-overflow',
+          target: 'horizontal',
+          scroll: stage.scrollWidth,
+          client: stage.clientWidth,
+          message: `${stageDesc} internal horizontal overflow (scrollWidth=${stage.scrollWidth} > clientWidth=${stage.clientWidth})`,
+        });
+      }
+      if (stage.clientHeight > 0 && stage.scrollHeight > stage.clientHeight + 4) {
+        pushPx({
+          stage: stageDesc,
+          kind: 'stage-clip-overflow',
+          target: 'vertical',
+          scroll: stage.scrollHeight,
+          client: stage.clientHeight,
+          message: `${stageDesc} internal vertical overflow (scrollHeight=${stage.scrollHeight} > clientHeight=${stage.clientHeight})`,
+        });
+      }
+
+      // Check visible parallax layers / HUDs extending past the stage box
+      const stageChildren = Array.from(stage.querySelectorAll('.px-layer, [data-depth], img, .px-hud'));
+      for (const child of stageChildren) {
+        if (isHiddenEl(child)) continue;
+        const cr = child.getBoundingClientRect();
+        if (cr.width < 1 || cr.height < 1) continue;
+        const childLabel = child.getAttribute('data-layer') ||
+          (child.id ? `#${child.id}` : child.className && typeof child.className === 'string'
+            ? `.${child.className.trim().split(/\s+/).slice(0, 2).join('.')}`
+            : child.tagName.toLowerCase());
+        const outLeft = sr.left - cr.left;
+        const outRight = cr.right - sr.right;
+        const outTop = sr.top - cr.top;
+        const outBottom = cr.bottom - sr.bottom;
+        const maxOut = Math.max(outLeft, outRight, outTop, outBottom);
+        if (maxOut > 4) {
+          pushPx({
+            stage: stageDesc,
+            kind: 'layer-clip-overflow',
+            target: childLabel,
+            overflowPx: Math.round(maxOut),
+            message: `${stageDesc} child "${childLabel}" overflows container bounds by ${Math.round(maxOut)}px`,
+          });
+        }
+      }
+    }
+  }
+
   return {
     slideIndex: expectedIdx + 1,
     activeSlideIndex: activeIdx + 1,
@@ -1062,6 +1182,29 @@ async function probeActiveSlide(expectedIdx, maxChars) {
     brokenImages,
     exposedInactiveControls: exposedInactiveControls.slice(0, 12),
     crossSlideBleeds: crossSlideBleeds.slice(0, 12),
+    parallaxStageCount: parallaxStages.length,
+    parallaxIssues: parallaxIssues.slice(0, 12),
+  };
+}
+
+function scanInlineImages(filePath, maxInlineImageKb) {
+  const html = fs.readFileSync(filePath, 'utf8');
+  const re = /"(data:image\/[^"]+)"|'(data:image\/[^']+)'|`(data:image\/[^`]+)`|url\(\s*(data:image\/[^)'"\s]+)\s*\)/gi;
+  let count = 0;
+  let totalBytes = 0;
+  for (const m of html.matchAll(re)) {
+    const uri = m[1] || m[2] || m[3] || m[4] || '';
+    if (!uri) continue;
+    count += 1;
+    totalBytes += Buffer.byteLength(uri, 'utf8');
+  }
+  const kb = Number((totalBytes / 1024).toFixed(2));
+  return {
+    count,
+    bytes: totalBytes,
+    kb,
+    maxKb: maxInlineImageKb,
+    exceeded: kb > maxInlineImageKb,
   };
 }
 
@@ -1078,7 +1221,7 @@ function formatTerminalReport(report) {
   lines.push(`=== Explainer Notebook QA Report ===`);
   lines.push(`File     : ${report.file}`);
   lines.push(`Viewport : ${report.viewport.width}x${report.viewport.height} | Engine: ${report.engine}`);
-  lines.push(`Slides   : ${report.slideCount} | Screenshots: ${report.outDir}`);
+  lines.push(`Slides   : ${report.slideCount} | InlineImg: ${report.inlineImages.kb} KB (${report.inlineImages.count} items, budget ${report.inlineImages.maxKb} KB) | Screenshots: ${report.outDir}`);
   lines.push('');
 
   lines.push('--- Per-Slide Metrics ---');
@@ -1088,6 +1231,7 @@ function formatTerminalReport(report) {
     if (s.brokenImages.length) flags.push(`RED:broken_img(${s.brokenImages.length})`);
     if (s.exposedInactiveControls.length) flags.push(`RED:exposed_ctrl(${s.exposedInactiveControls.length})`);
     if (s.crossSlideBleeds.length) flags.push(`RED:cross_slide(${s.crossSlideBleeds.length})`);
+    if (s.parallaxIssues && s.parallaxIssues.length) flags.push(`RED:parallax(${s.parallaxIssues.length})`);
     if (s.densityExceeded) flags.push(`WARN:dense(${s.visibleChars}>${report.maxChars})`);
     const badge = flags.length ? flags.join(', ') : 'OK';
     lines.push(
@@ -1294,6 +1438,15 @@ async function main() {
         });
       }
 
+      for (const px of (s.parallaxIssues || [])) {
+        blockers.push({
+          category: 'parallax_stage',
+          slide: s.slideIndex,
+          message: `Slide ${s.slideIndex} (${s.slideId}): ${px.message}`,
+          detail: px,
+        });
+      }
+
       if (!s.screenshots.midValid || !s.screenshots.endValid) {
         blockers.push({
           category: 'screenshot',
@@ -1302,6 +1455,17 @@ async function main() {
           detail: s.screenshots,
         });
       }
+    }
+
+    // Inline data:image/ total byte budget check (yellow warning, non-blocking)
+    const inlineImages = scanInlineImages(targetPath, opts.maxInlineImageKb);
+    if (inlineImages.exceeded) {
+      warnings.push({
+        category: 'inline_image_budget',
+        slide: 'document',
+        message: `Inline data:image/ total size is ${inlineImages.kb} KB across ${inlineImages.count} item(s) (budget: ${opts.maxInlineImageKb} KB)`,
+        detail: inlineImages,
+      });
     }
 
     // Also flag any broken image sitting on slides that might not have been reached
@@ -1331,6 +1495,8 @@ async function main() {
       browser: session.executablePath,
       viewport: opts.viewport,
       maxChars: opts.maxChars,
+      maxInlineImageKb: opts.maxInlineImageKb,
+      inlineImages,
       outDir,
       slideCount: meta.slideCount,
       summary: {

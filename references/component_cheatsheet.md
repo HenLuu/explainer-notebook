@@ -1,6 +1,6 @@
-# 实验室方格纸标准组件速查卡（Component Cheatsheet v2.1）
+# 实验室方格纸标准组件速查卡（Component Cheatsheet v2.2）
 
-本速查卡沉淀 6 类高频讲解页的标准版式、字数预算、可直接套用的 HTML / CSS / JS 骨架与常见坑点。制作新页面时，**先按本页叙事职责选组件并套用规范骨架，再在「可扩展创意位」上做每期专属的隐喻与视觉变化**——兼顾稳定交付下限与创意上限。
+本速查卡沉淀 6 类基础标准讲解页 + 1 类可选增强组件（透明拆层轻视差页）的标准版式、字数预算、可直接套用的 HTML / CSS / JS 骨架与常见坑点。制作新页面时，**先按本页叙事职责选组件并套用规范骨架，再在「可扩展创意位」上做每期专属的隐喻与视觉变化**——兼顾稳定交付下限与创意上限。
 
 > 所有骨架默认复用 [starter_template.html](starter_template.html) 的 CSS 变量（`--bg`、`--grid`、`--ink`、`--muted`、`--hair`、`--accent`、`--fh`、`--fhbar`、`--hl`、`--hand`、`--ui`、`--mono`）与开放方格纸底纹，**零外部 CDN、零冗余灰底卡片套娃**。
 
@@ -14,6 +14,7 @@
 | 4 | **动态生长手绘柱状图 + 三线表** | 实测数据对比、消融实验、多维指标 | 图 ≤ 6 柱；表 ≤ 5 行 × 5 列 | `#rough` 仅挂静态坐标轴，严禁挂生长柱子 |
 | 5 | **真机高清截图一屏汇总标注页** | 真实产品/终端/论文原图证据标注 | ≤ 150 字（标注气泡 2–4 个） | 百分比定位气泡防 16:9 缩放偏移；原图不加假手绘滤镜 |
 | 6 | **高对比可收藏提示词卡** | 方法论清单、可复用提示词/命令模板 | ≤ 180 字（正文 ≥ 15px） | 保留 ≥ 15% 四周留白，禁止塞成 11px 密字墙 |
+| 7 | **首屏具象透明拆层轻视差页**（可选增强） | 首屏 Hero 空间纵深、具象实物隐喻 | ≤ 90 字（2–4 层 WebP ≤ 150 KB） | 位移 ≤ 24px、离页停 `rAF`；绝不替代组件 ② 机理动画与组件 ⑤ 真机截图 |
 
 ---
 
@@ -488,3 +489,107 @@ document.querySelectorAll('[data-copy-card]').forEach(card => {
 ### 可扩展创意位
 - 把 `ROLE / CHECKLIST / CONSTRAINT / OUTPUT` 替换成命令卡（`INSTALL / RUN / VERIFY`）或公式参数卡。
 - 顶部色带按题材切换为浅青 `#dff6ff`、薄荷绿 `#eaf9f0` 或荧光黄 `#fff6bf`。
+
+---
+
+## 7. 首屏具象透明拆层轻视差页（可选增强）
+
+### 适用叙事场景
+需要立体空间感的首屏 Hero 开篇、具象实物隐喻或三层结构直观呈现（配合 [parallax_hero_guide.md](parallax_hero_guide.md) 与 `scripts/prepare_parallax_layers.py` 制备透明层）。**仅作可选增强**：绝不替代组件 ②（纯矢量连续变形机理页），不碰组件 ⑤（真机截图证据页），严禁内联 MP4 视频。
+
+### 版式与体积预算
+- **图层与体积**：2–4 层真透明 WebP（推荐 `L1` 远景 / `L2` 主体 / `L3` 近景），各层合计建议 **≤ 150 KB**，整份单文件内联 `data:image/` 总量建议 **≤ 300 KB**；通过 `scripts/prepare_parallax_layers.py` 统一共享边界框裁切缩放，保证各层 1:1 对齐。
+- **视差与性能红线**：单层最大位移严格限制在 **≤ 24 px**（防止录屏晕眩与边缘裁切），图层在 `.px-stage-wrap` 内预留 `24 px` 安全内边距；`prefers-reduced-motion: reduce` 自动静止；离开当前页自动 `cancelAnimationFrame` 停帧。
+- **前景信息**：所有标题与指标由锐利 HTML/SVG 前景 HUD 渲染（图片内零文字），全页可见正文 ≤ 90 字，可选 2–3 枚叙事节拍按钮实现按层退场/点亮联动。
+
+### 骨架片段（HTML + CSS + JS）
+
+```html
+<style>
+.px-stage-wrap{position:relative;width:min(920px,100%);aspect-ratio:16/9;max-height:54vh;overflow:hidden}
+.px-layer{
+  position:absolute;inset:24px;width:calc(100% - 48px);height:calc(100% - 48px);
+  object-fit:contain;pointer-events:none;will-change:transform;transition:opacity .35s ease,filter .35s ease;
+}
+.px-layer.dim{opacity:.22;filter:saturate(.35)}
+.px-hud{
+  position:absolute;right:20px;bottom:16px;display:flex;align-items:center;gap:10px;
+  padding:6px 12px;background:rgba(255,255,255,.92);border:2px solid var(--ink);border-radius:10px;
+  font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums;
+}
+.px-hud strong{color:var(--accent);font-size:16px}
+</style>
+
+<section class="slide active" id="slide-hero" data-cue="说到「先用一张立体透视图看清三层结构」→ 开屏展示">
+  <div class="slide-inner">
+    <h1>三层透视：<em>核心引擎</em>如何拆解</h1>
+    <div class="px-stage-wrap" data-parallax-stage="hero">
+      <!-- 由 scripts/prepare_parallax_layers.py 产出的透明 WebP Base64 data URI -->
+      <img class="px-layer" data-layer="L1" data-depth="6"  src="data:image/webp;base64,..." alt="远景背景层">
+      <img class="px-layer" data-layer="L2" data-depth="12" src="data:image/webp;base64,..." alt="主体中景层">
+      <img class="px-layer" data-layer="L3" data-depth="20" src="data:image/webp;base64,..." alt="近景细节层">
+      <div class="px-hud"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="#16794a"/></svg><span>端到端延迟</span><strong data-px-metric>1.8 ms</strong></div>
+    </div>
+    <div class="story-ctl" data-px-ctl="hero">
+      <button class="btn-step now" type="button" data-px-beat="all">全景</button>
+      <button class="btn-step" type="button" data-px-beat="L2">聚焦主体</button>
+      <button class="btn-step" type="button" data-px-beat="L3">点亮近景</button>
+    </div>
+  </div>
+</section>
+```
+
+```js
+// 在主翻页器 triggerSlide(idx) 中调用 heroStage.setActive(idx === 0)
+const heroStage = (function initParallax(name) {
+  const stage = document.querySelector(`[data-parallax-stage="${name}"]`);
+  if (!stage) return { setActive() {} };
+  const layers = Array.from(stage.querySelectorAll('.px-layer'));
+  const btns = Array.from(document.querySelectorAll(`[data-px-ctl="${name}"] [data-px-beat]`));
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let tx = 0, ty = 0, cx = 0, cy = 0, lastMove = 0, rafId = 0, active = false;
+
+  stage.addEventListener('pointermove', e => {
+    const r = stage.getBoundingClientRect();
+    tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+    ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+    lastMove = performance.now();
+  });
+  stage.addEventListener('pointerleave', () => { tx = 0; ty = 0; lastMove = 0; });
+  btns.forEach(b => b.addEventListener('click', () => {
+    const focus = b.dataset.pxBeat;
+    btns.forEach(x => x.classList.toggle('now', x === b));
+    layers.forEach(el => el.classList.toggle('dim', focus !== 'all' && el.dataset.layer !== focus));
+  }));
+
+  function tick(now) {
+    if (!active) return;
+    const idle = now - lastMove > 2200;
+    const gx = idle ? Math.sin(now * 0.0011) * 0.35 : tx;
+    const gy = idle ? Math.cos(now * 0.00085) * 0.25 : ty;
+    cx += (gx - cx) * 0.09; cy += (gy - cy) * 0.09;
+    layers.forEach(el => {
+      const d = Math.max(-24, Math.min(24, Number(el.dataset.depth) || 0));
+      el.style.transform = `translate3d(${(cx * d).toFixed(1)}px,${(cy * d).toFixed(1)}px,0)`;
+    });
+    rafId = requestAnimationFrame(tick);
+  }
+  return {
+    setActive(on) {
+      active = Boolean(on) && !reduced;
+      cancelAnimationFrame(rafId);
+      if (active) rafId = requestAnimationFrame(tick);
+      else layers.forEach(el => { el.style.transform = 'translate3d(0,0,0)'; });
+    }
+  };
+})('hero');
+```
+
+### 常见排版坑点
+- 图层未预留 `24 px` 安全内边距直接用 `inset: 0` + 过大位移（> 24 px），在 `overflow: hidden` 容器内造成边缘裁切或触发 `qa_deck.mjs` 视差溢出红灯。
+- 模型拆层回退成不透明白底未跑 `prepare_parallax_layers.py pack` 拦截，导致白块盖住淡蓝方格线。
+- 忘记在 `triggerSlide(idx)` 中停掉非激活页的 `rAF`，多页切换后后台持续空转掉帧。
+
+### 可扩展创意位
+- 将 `.px-hud` 扩展为 2–3 枚极简矢量指示灯（状态点 + 关键数值），切换 `data-px-beat` 节拍时联动更新数字读数。
+- 在最顶层叠加一条 `pathLength="1"` 手绘标注引线 SVG，用纯矢量箭头指向中景关键结构。
