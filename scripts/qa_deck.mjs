@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Explainer Notebook — Automated Deck QA Script (v2.2)
+ * Explainer Notebook — Automated Deck QA Script (v2.2.1)
  *
- * Checks a single-file HTML explainer deck in a real headless Chromium browser:
+ * Checks a single-file HTML explainer deck in a real headless Chromium browser
+ * across one or multiple viewports (e.g. --dual-viewport for 1440x810 + 1180x720):
  *   1. Single-slide text density warning (yellow)
  *   2. Vertical / horizontal overflow & viewport clipping (red blocker)
  *   3. Broken images, external HTTP(S) CDN resources, console/page errors (red blocker)
@@ -10,6 +11,8 @@
  *   5. Mid-animation & end-state screenshots per slide for visual inspection
  *   6. Optional parallax stage ([data-parallax-stage] / .px-stage-wrap) layer integrity & clip overflow (red blocker)
  *   7. Single-file inline data:image/ total byte budget warning (yellow, default 300 KB)
+ *   8. Key readable element & sibling content block collision detection (red blocker [overlap])
+ *   9. Abnormal large middle blank void warning (yellow [dead_void], non-blocking, tunable via --max-void-ratio)
  *
  * Engine auto-detection:
  *   Uses locally/globally installed Playwright or Puppeteer if available,
@@ -26,18 +29,59 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const DEFAULT_VIEWPORT = { width: 1440, height: 810 };
+const DUAL_VIEWPORTS = [
+  { width: 1440, height: 810 },
+  { width: 1180, height: 720 },
+];
 const DEFAULT_MAX_CHARS = 240;
 const DEFAULT_MAX_INLINE_IMAGE_KB = 300;
+const DEFAULT_MAX_VOID_RATIO = 0.36;
 const DEFAULT_MID_MS = 400;
 const DEFAULT_END_MS = 1000;
+
+function formatViewport(vp) {
+  return `${vp.width}x${vp.height}`;
+}
+
+function parseViewportList(raw, flagName) {
+  const parts = String(raw)
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+  if (parts.length === 0) {
+    throw new Error(`Invalid ${flagName} value: ${raw} (expected WxH, e.g. 1440x810 or 1440x810,1180x720)`);
+  }
+  const seen = new Set();
+  const list = [];
+  for (const part of parts) {
+    const m = part.match(/^(\d+)x(\d+)$/i);
+    if (!m) {
+      throw new Error(`Invalid ${flagName} entry: ${part} (expected WxH, e.g. 1440x810)`);
+    }
+    const width = Number(m[1]);
+    const height = Number(m[2]);
+    if (width < 320 || height < 240) {
+      throw new Error(`Viewport too small in ${flagName}: ${part} (minimum 320x240)`);
+    }
+    const key = `${width}x${height}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push({ width, height });
+    }
+  }
+  return list;
+}
 
 function printHelp() {
   console.log(`Usage: node scripts/qa_deck.mjs <deck.html> [options]
 
 Options:
-  --viewport <WxH>            Viewport size in pixels (default: 1440x810)
+  --viewport <WxH[,WxH...]>   Viewport size(s) in pixels, single or comma-separated (default: 1440x810)
+  --viewports <WxH,WxH...>    Comma-separated viewports (e.g. 1440x810,1180x720)
+  --dual-viewport             Run standard 16:9 + narrow/sidebar viewports (1440x810,1180x720)
   --max-chars <N>             Warning threshold for visible non-whitespace chars per slide (default: 240)
   --max-inline-image-kb <N>   Warning threshold for total inline data:image/ bytes in KB (default: 300)
+  --max-void-ratio <0..1|0>   Warning threshold for abnormal middle empty band height ratio (default: 0.36; 0 disables)
   --out-dir <dir>             Directory for mid/end PNG screenshots (default: system temp directory)
   --mid-ms <ms>               Delay before mid-animation capture (default: 400)
   --end-ms <ms>               Delay before end-state capture (default: 1000)
@@ -56,8 +100,10 @@ function parseArgs(argv) {
   const opts = {
     input: null,
     viewport: { ...DEFAULT_VIEWPORT },
+    viewports: [{ ...DEFAULT_VIEWPORT }],
     maxChars: DEFAULT_MAX_CHARS,
     maxInlineImageKb: DEFAULT_MAX_INLINE_IMAGE_KB,
+    maxVoidRatio: DEFAULT_MAX_VOID_RATIO,
     outDir: null,
     midMs: DEFAULT_MID_MS,
     endMs: DEFAULT_END_MS,
@@ -76,16 +122,29 @@ function parseArgs(argv) {
       opts.json = true;
     } else if (a === '--strict-warnings') {
       opts.strictWarnings = true;
-    } else if (a === '--viewport' && argv[i + 1]) {
-      const m = argv[++i].match(/^(\d+)x(\d+)$/i);
-      if (!m) throw new Error(`Invalid --viewport value: ${argv[i]} (expected WxH, e.g. 1280x720)`);
-      opts.viewport = { width: Number(m[1]), height: Number(m[2]) };
+    } else if (a === '--dual-viewport') {
+      opts.viewports = DUAL_VIEWPORTS.map(v => ({ ...v }));
+      opts.viewport = { ...opts.viewports[0] };
+    } else if ((a === '--viewport' || a === '--viewports') && argv[i + 1]) {
+      opts.viewports = parseViewportList(argv[++i], a);
+      opts.viewport = { ...opts.viewports[0] };
     } else if (a === '--max-chars' && argv[i + 1]) {
       opts.maxChars = Math.max(20, Number(argv[++i]));
       if (!Number.isFinite(opts.maxChars)) throw new Error('Invalid --max-chars value');
     } else if (a === '--max-inline-image-kb' && argv[i + 1]) {
       opts.maxInlineImageKb = Math.max(1, Number(argv[++i]));
       if (!Number.isFinite(opts.maxInlineImageKb)) throw new Error('Invalid --max-inline-image-kb value');
+    } else if (a === '--max-void-ratio' && argv[i + 1]) {
+      const raw = String(argv[++i]).trim().toLowerCase();
+      if (['0', 'off', 'false', 'none'].includes(raw)) {
+        opts.maxVoidRatio = 0;
+      } else {
+        const val = Number(raw);
+        if (!Number.isFinite(val) || val < 0 || val > 1) {
+          throw new Error(`Invalid --max-void-ratio value: ${raw} (expected 0..1, e.g. 0.36, or 0 to disable)`);
+        }
+        opts.maxVoidRatio = val;
+      }
     } else if (a === '--out-dir' && argv[i + 1]) {
       opts.outDir = path.resolve(argv[++i]);
     } else if (a === '--mid-ms' && argv[i + 1]) {
@@ -808,7 +867,7 @@ function probeDeckMeta() {
   };
 }
 
-async function probeActiveSlide(expectedIdx, maxChars) {
+async function probeActiveSlide(expectedIdx, maxChars, maxVoidRatio = 0.36) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const slides = Array.from(document.querySelectorAll('.slide'));
@@ -821,12 +880,17 @@ async function probeActiveSlide(expectedIdx, maxChars) {
   await Promise.all(slideImgs.map(img => (img.decode ? img.decode().catch(() => {}) : Promise.resolve())));
 
   // 1. Visible text density on active slide
-  const isHiddenEl = el => {
+  const isVisuallyHiddenEl = el => {
     if (!el || el.nodeType !== 1) return false;
-    if (el.hidden || el.getAttribute('aria-hidden') === 'true') return true;
+    if (el.hidden) return true;
     if (el.matches('.pager, .cue-badge, .progress-bar, script, style, noscript')) return true;
     const cs = getComputedStyle(el);
     return cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0;
+  };
+  const isHiddenEl = el => {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.getAttribute('aria-hidden') === 'true') return true;
+    return isVisuallyHiddenEl(el);
   };
 
   let rawText = '';
@@ -1143,10 +1207,13 @@ async function probeActiveSlide(expectedIdx, maxChars) {
         });
       }
 
-      // Check visible parallax layers / HUDs extending past the stage box
-      const stageChildren = Array.from(stage.querySelectorAll('.px-layer, [data-depth], img, .px-hud'));
-      for (const child of stageChildren) {
-        if (isHiddenEl(child)) continue;
+      // Check visible parallax layers / HUDs / direct decorative overlays extending past the stage box
+      const stageChildSet = new Set([
+        ...Array.from(stage.children),
+        ...Array.from(stage.querySelectorAll('.px-layer, [data-depth], img, .px-hud')),
+      ]);
+      for (const child of stageChildSet) {
+        if (isVisuallyHiddenEl(child)) continue;
         const cr = child.getBoundingClientRect();
         if (cr.width < 1 || cr.height < 1) continue;
         const childLabel = child.getAttribute('data-layer') ||
@@ -1171,6 +1238,487 @@ async function probeActiveSlide(expectedIdx, maxChars) {
     }
   }
 
+  // 7. Key readable element & sibling content block collision detection (red blocker [overlap])
+  const overlapIssues = [];
+  {
+    const MIN_OVERLAP_PX = 6;
+    const describeEl = el => {
+      const tag = el.tagName.toLowerCase();
+      if (el.id) return `${tag}#${el.id}`;
+      const cls = el.className && typeof el.className === 'string'
+        ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.')
+        : '';
+      return cls ? `${tag}.${cls}` : tag;
+    };
+
+    const isTransparentColor = color => {
+      if (!color || color === 'transparent') return true;
+      const m = color.match(/rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+(?:\s*,\s*([\d.]+))?\s*\)/i);
+      if (m && m[1] !== undefined) return parseFloat(m[1]) <= 0.01;
+      return false;
+    };
+
+    const hasVisibleBox = (el, cs) => {
+      if (!isTransparentColor(cs.backgroundColor)) return true;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+      if (cs.boxShadow && cs.boxShadow !== 'none') return true;
+      const sides = [
+        [cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor],
+        [cs.borderRightWidth, cs.borderRightStyle, cs.borderRightColor],
+        [cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor],
+        [cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor],
+      ];
+      return sides.some(([w, st, col]) => parseFloat(w) > 0 && st !== 'none' && !isTransparentColor(col));
+    };
+
+    const hasHiddenOrDecorativeAncestor = el => {
+      if (isHiddenEl(el)) return true;
+      let cur = el.parentElement;
+      while (cur && cur !== root.parentElement) {
+        if (isHiddenEl(cur)) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+
+    const isInlineHeadingDecorationSvg = el => {
+      if (!(el instanceof SVGElement) || el.tagName.toLowerCase() !== 'svg') return false;
+      if (el.closest('h1, h2, h3, h4, p, button, a, span, em, strong, label')) return true;
+      const r = el.getBoundingClientRect();
+      return r.width <= 36 && r.height <= 36;
+    };
+
+    const getTextLineRects = el => {
+      const rects = [];
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          let cur = node.parentElement;
+          while (cur && cur !== el) {
+            if (isHiddenEl(cur)) return NodeFilter.FILTER_REJECT;
+            cur = cur.parentElement;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      let node;
+      while ((node = tw.nextNode())) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          if (r.width >= 2 && r.height >= 2) {
+            rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
+          }
+        }
+      }
+      return rects;
+    };
+
+    const getElementVisualRects = (el, isGenericWrapper) => {
+      const cs = getComputedStyle(el);
+      const tag = el.tagName.toLowerCase();
+      const isReplacedOrControl = ['img', 'svg', 'table', 'canvas', 'video', 'button', 'input', 'select', 'textarea'].includes(tag);
+      const isBadgeLike = el.matches('[class*="badge"], [class*="pill"], [class*="chip"], [class*="tag"], .px-hud, .prompt-card, .px-stage-wrap, [data-parallax-stage]');
+      if (isReplacedOrControl || isBadgeLike || hasVisibleBox(el, cs)) {
+        const r = el.getBoundingClientRect();
+        return r.width >= 4 && r.height >= 4
+          ? [{ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }]
+          : [];
+      }
+      // Transparent text/heading block: use tight per-line text rects + visible styled inline children
+      if (!isGenericWrapper || el.matches('h1, h2, h3, h4, p, .csub, .cap, .head-main')) {
+        const lineRects = getTextLineRects(el);
+        for (const child of el.querySelectorAll('span, em, strong, mark, code, a')) {
+          if (isHiddenEl(child)) continue;
+          const ccs = getComputedStyle(child);
+          if (hasVisibleBox(child, ccs)) {
+            const cr = child.getBoundingClientRect();
+            if (cr.width >= 4 && cr.height >= 4) {
+              lineRects.push({ left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom, width: cr.width, height: cr.height });
+            }
+          }
+        }
+        if (lineRects.length > 0) return lineRects;
+      }
+      // Transparent generic layout wrapper: union of its visible content boxes
+      const innerRects = getTextLineRects(el);
+      for (const child of el.querySelectorAll('img, svg, table, button, input, select, textarea, [class*="card"], [class*="badge"], [class*="pill"], [class*="chip"]')) {
+        if (hasHiddenOrDecorativeAncestor(child)) continue;
+        if (isInlineHeadingDecorationSvg(child)) continue;
+        const cr = child.getBoundingClientRect();
+        if (cr.width >= 4 && cr.height >= 4) {
+          innerRects.push({ left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom, width: cr.width, height: cr.height });
+        }
+      }
+      if (innerRects.length === 0) return [];
+      let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
+      for (const r of innerRects) {
+        if (r.left < minL) minL = r.left;
+        if (r.top < minT) minT = r.top;
+        if (r.right > maxR) maxR = r.right;
+        if (r.bottom > maxB) maxB = r.bottom;
+      }
+      return [{ left: minL, top: minT, right: maxR, bottom: maxB, width: maxR - minL, height: maxB - minT }];
+    };
+
+    const keySelector = [
+      'h1', 'h2', 'h3', '.head-main',
+      'button', 'a[href]', '[role="button"]',
+      '[class*="badge"]', '[class*="pill"]', '[class*="chip"]', '[class*="tag"]',
+      '.px-hud', 'table', 'img', 'svg',
+      '.prompt-card', '.px-stage-wrap', '[data-parallax-stage]',
+      '.cmp-col', '.proof-frame', '.proof-notes', '.sim-stage', '.chart',
+    ].join(',');
+
+    const keyElements = [];
+    const seenKey = new Set();
+    const addCandidate = (el, isGenericWrapper = false) => {
+      if (!el || el === root || seenKey.has(el)) return;
+      if (el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg') return;
+      if (el.hasAttribute('data-qa-ignore-overlap')) return;
+      if (hasHiddenOrDecorativeAncestor(el)) return;
+      if (isInlineHeadingDecorationSvg(el)) return;
+      const br = el.getBoundingClientRect();
+      if (br.width < 4 || br.height < 4) return;
+      const rects = getElementVisualRects(el, isGenericWrapper);
+      if (rects.length === 0) return;
+      seenKey.add(el);
+      keyElements.push({
+        el,
+        desc: describeEl(el),
+        rects,
+        stage: el.closest('[data-parallax-stage], .px-stage-wrap'),
+        isHeading: el.matches('h1, h2, h3, .head-main'),
+        isMedia: ['img', 'video', 'canvas', 'picture'].includes(el.tagName.toLowerCase()),
+        position: getComputedStyle(el).position,
+      });
+    };
+
+    for (const el of root.querySelectorAll(keySelector)) {
+      addCandidate(el, false);
+    }
+
+    // Collect sibling pairs of major layout containers (e.g. .slide-inner children, flex/grid columns)
+    const siblingPairs = [];
+    const layoutRoots = new Set();
+    const slideInner = root.querySelector('.slide-inner');
+    if (slideInner) layoutRoots.add(slideInner);
+    else layoutRoots.add(root);
+    for (const el of root.querySelectorAll('div, section, header, article, aside, main, nav, ul, ol')) {
+      if (hasHiddenOrDecorativeAncestor(el)) continue;
+      if (el.closest('[data-parallax-stage], .px-stage-wrap')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display.includes('flex') || cs.display.includes('grid')) {
+        layoutRoots.add(el);
+      }
+    }
+
+    const elemMetaMap = new Map();
+    for (const item of keyElements) elemMetaMap.set(item.el, item);
+
+    for (const container of layoutRoots) {
+      const children = Array.from(container.children).filter(ch => {
+        if (ch instanceof SVGElement && ch.tagName.toLowerCase() !== 'svg') return false;
+        if (ch.hasAttribute('data-qa-ignore-overlap')) return false;
+        if (hasHiddenOrDecorativeAncestor(ch)) return false;
+        if (isInlineHeadingDecorationSvg(ch)) return false;
+        const r = ch.getBoundingClientRect();
+        return r.width >= 20 && r.height >= 12;
+      });
+      if (children.length < 2) continue;
+      for (const ch of children) {
+        if (!elemMetaMap.has(ch)) {
+          addCandidate(ch, true);
+          const added = keyElements[keyElements.length - 1];
+          if (added && added.el === ch) elemMetaMap.set(ch, added);
+        }
+      }
+      for (let aIdx = 0; aIdx < children.length; aIdx++) {
+        for (let bIdx = aIdx + 1; bIdx < children.length; bIdx++) {
+          const ma = elemMetaMap.get(children[aIdx]);
+          const mb = elemMetaMap.get(children[bIdx]);
+          if (ma && mb) siblingPairs.push([ma, mb]);
+        }
+      }
+    }
+
+    const isIntentionalMediaPinOverlay = (a, b) => {
+      // Allow positioned annotation pins/markers sitting on top of an <img> inside a media frame (e.g. .proof-frame)
+      if (a.isHeading || b.isHeading) return false;
+      const check = (media, overlay) => {
+        if (!media.isMedia) return false;
+        if (overlay.position !== 'absolute') return false;
+        const parent = media.el.parentElement;
+        return Boolean(parent && parent.contains(overlay.el));
+      };
+      return check(a, b) || check(b, a);
+    };
+
+    const rawCollisions = [];
+    const testedPairs = new Set();
+    const checkPair = (a, b) => {
+      if (a.el === b.el) return;
+      if (a.el.contains(b.el) || b.el.contains(a.el)) return;
+      if (a.stage && a.stage === b.stage) return;
+      if (isIntentionalMediaPinOverlay(a, b)) return;
+
+      const idxA = keyElements.indexOf(a);
+      const idxB = keyElements.indexOf(b);
+      const pairKey = idxA < idxB ? `${idxA}:${idxB}` : `${idxB}:${idxA}`;
+      if (testedPairs.has(pairKey)) return;
+      testedPairs.add(pairKey);
+
+      let bestW = 0;
+      let bestH = 0;
+      let bestArea = 0;
+      let bestRect = null;
+      for (const ra of a.rects) {
+        for (const rb of b.rects) {
+          const iw = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+          const ih = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+          if (iw >= MIN_OVERLAP_PX && ih >= MIN_OVERLAP_PX) {
+            const area = iw * ih;
+            if (area > bestArea) {
+              bestArea = area;
+              bestW = iw;
+              bestH = ih;
+              bestRect = {
+                left: Math.round(Math.max(ra.left, rb.left)),
+                top: Math.round(Math.max(ra.top, rb.top)),
+                width: Math.round(iw),
+                height: Math.round(ih),
+              };
+            }
+          }
+        }
+      }
+      if (bestArea > 0) {
+        rawCollisions.push({
+          aEl: a.el,
+          bEl: b.el,
+          aDesc: a.desc,
+          bDesc: b.desc,
+          overlapWidth: Math.round(bestW),
+          overlapHeight: Math.round(bestH),
+          overlapArea: Math.round(bestArea),
+          intersection: bestRect,
+        });
+      }
+    };
+
+    // Check all key readable/interactive element pairs
+    for (let i = 0; i < keyElements.length; i++) {
+      for (let j = i + 1; j < keyElements.length; j++) {
+        checkPair(keyElements[i], keyElements[j]);
+      }
+    }
+    // Also check collected sibling pairs (deduped via testedPairs)
+    for (const [a, b] of siblingPairs) {
+      checkPair(a, b);
+    }
+
+    // Prune coarser ancestor collisions when a more specific descendant collision exists
+    const pruned = rawCollisions.filter((c, idx) => {
+      return !rawCollisions.some((other, oIdx) => {
+        if (idx === oIdx) return false;
+        const aContains = c.aEl === other.aEl || c.aEl.contains(other.aEl);
+        const bContains = c.bEl === other.bEl || c.bEl.contains(other.bEl);
+        const aContainsCross = c.aEl === other.bEl || c.aEl.contains(other.bEl);
+        const bContainsCross = c.bEl === other.aEl || c.bEl.contains(other.aEl);
+        const strictDirect = aContains && bContains && (c.aEl !== other.aEl || c.bEl !== other.bEl);
+        const strictCross = aContainsCross && bContainsCross && (c.aEl !== other.bEl || c.bEl !== other.aEl);
+        return strictDirect || strictCross;
+      });
+    });
+
+    for (const col of pruned) {
+      overlapIssues.push({
+        elementA: col.aDesc,
+        elementB: col.bDesc,
+        overlapWidth: col.overlapWidth,
+        overlapHeight: col.overlapHeight,
+        overlapArea: col.overlapArea,
+        intersection: col.intersection,
+        message: `${col.aDesc} overlaps ${col.bDesc} by ${col.overlapWidth}x${col.overlapHeight}px`,
+      });
+    }
+  }
+
+  // 8. Abnormal large middle blank void detection (yellow warning [dead_void], non-blocking)
+  let voidIssue = null;
+  if (maxVoidRatio > 0) {
+    const rootRect = root.getBoundingClientRect();
+    const rootCs = getComputedStyle(root);
+    const padTop = parseFloat(rootCs.paddingTop) || 0;
+    const padBottom = parseFloat(rootCs.paddingBottom) || 0;
+    let usableTop = Math.max(0, rootRect.top + padTop);
+    let usableBottom = Math.min(vh, rootRect.bottom - padBottom);
+    if (usableBottom - usableTop < 120) {
+      usableTop = 0;
+      usableBottom = vh;
+    }
+    const usableH = usableBottom - usableTop;
+
+    const intervals = [];
+    const pushInterval = (top, bottom) => {
+      const t = Math.max(usableTop, top);
+      const b = Math.min(usableBottom, bottom);
+      if (b - t >= 2) intervals.push([t, b]);
+    };
+
+    const hasHiddenAncestor = el => {
+      if (isHiddenEl(el)) return true;
+      let cur = el.parentElement;
+      while (cur && cur !== root.parentElement) {
+        if (isHiddenEl(cur)) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+
+    // Visible text nodes
+    const textWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        let cur = node.parentElement;
+        while (cur && cur !== root.parentElement) {
+          if (isHiddenEl(cur)) return NodeFilter.FILTER_REJECT;
+          cur = cur.parentElement;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let textNode;
+    while ((textNode = textWalker.nextNode())) {
+      const range = document.createRange();
+      range.selectNodeContents(textNode);
+      for (const r of range.getClientRects()) {
+        if (r.width >= 2 && r.height >= 2) pushInterval(r.top, r.bottom);
+      }
+    }
+
+    // Visible leaf graphic/media/control/styled-leaf elements
+    for (const el of root.querySelectorAll('img, canvas, video, svg, button, input, select, textarea, td, th, hr, div, span, li, i')) {
+      if (el instanceof SVGElement && el.tagName.toLowerCase() !== 'svg') continue;
+      if (hasHiddenAncestor(el)) continue;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'svg') {
+        const shapes = el.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line, text, image');
+        let anyShape = false;
+        for (const sh of shapes) {
+          const scs = getComputedStyle(sh);
+          if (scs.display === 'none' || scs.visibility === 'hidden' || parseFloat(scs.opacity) === 0) continue;
+          const sr = sh.getBoundingClientRect();
+          if (sr.width >= 2 && sr.height >= 2) {
+            pushInterval(sr.top, sr.bottom);
+            anyShape = true;
+          }
+        }
+        if (!anyShape) continue;
+        continue;
+      }
+      if (['img', 'canvas', 'video', 'button', 'input', 'select', 'textarea', 'td', 'th', 'hr'].includes(tag)) {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 2 && r.height >= 2) pushInterval(r.top, r.bottom);
+        continue;
+      }
+      // Styled leaf element (no element children, has visible background/border)
+      if (el.children.length === 0) {
+        const cs = getComputedStyle(el);
+        const bg = cs.backgroundColor;
+        const hasBg = bg && bg !== 'transparent' && !/rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*0(?:\.0+)?\s*\)/i.test(bg);
+        const hasBgImg = cs.backgroundImage && cs.backgroundImage !== 'none';
+        const hasBorder = (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0 || parseFloat(cs.borderRightWidth) > 0);
+        if (hasBg || hasBgImg || hasBorder) {
+          const r = el.getBoundingClientRect();
+          if (r.width >= 4 && r.height >= 4) pushInterval(r.top, r.bottom);
+        }
+      }
+    }
+
+    if (intervals.length === 0) {
+      voidIssue = {
+        kind: 'empty-slide',
+        gapPx: Math.round(usableH),
+        gapRatio: 1,
+        threshold: maxVoidRatio,
+        coveredRatio: 0,
+        message: `usable area has 0 visible leaf content blocks (100% blank)`,
+      };
+    } else {
+      intervals.sort((a, b) => a[0] - b[0]);
+      const merged = [intervals[0].slice()];
+      for (let k = 1; k < intervals.length; k++) {
+        const prev = merged[merged.length - 1];
+        const cur = intervals[k];
+        if (cur[0] <= prev[1] + 1) {
+          if (cur[1] > prev[1]) prev[1] = cur[1];
+        } else {
+          merged.push(cur.slice());
+        }
+      }
+
+      const coveredH = merged.reduce((acc, [t, b]) => acc + (b - t), 0);
+      const coveredRatio = coveredH / usableH;
+
+      // Case A: Continuous empty band strictly between upper content and lower content
+      let bestGap = 0;
+      let bestStart = 0;
+      let bestEnd = 0;
+      for (let k = 0; k < merged.length - 1; k++) {
+        const g = merged[k + 1][0] - merged[k][1];
+        if (g > bestGap) {
+          bestGap = g;
+          bestStart = merged[k][1];
+          bestEnd = merged[k + 1][0];
+        }
+      }
+      const middleRatio = bestGap / usableH;
+      if (middleRatio >= maxVoidRatio) {
+        voidIssue = {
+          kind: 'middle-void',
+          gapPx: Math.round(bestGap),
+          gapRatio: Number(middleRatio.toFixed(3)),
+          threshold: maxVoidRatio,
+          startY: Math.round(bestStart),
+          endY: Math.round(bestEnd),
+          coveredRatio: Number(coveredRatio.toFixed(3)),
+          message: `large empty middle band of ${Math.round(bestGap)}px (${Math.round(middleRatio * 100)}% of usable height, threshold ${Math.round(maxVoidRatio * 100)}%) between y=${Math.round(bestStart)}..${Math.round(bestEnd)}px`,
+        };
+      } else {
+        // Case B: Extreme lopsided empty canvas (content pinned to one edge with >65% continuous empty body & very low coverage)
+        const topGap = merged[0][0] - usableTop;
+        const bottomGap = usableBottom - merged[merged.length - 1][1];
+        const topRatio = topGap / usableH;
+        const bottomRatio = bottomGap / usableH;
+        const lopsidedThresh = Math.max(0.65, maxVoidRatio + 0.25);
+        if (coveredRatio < 0.18 && bottomRatio >= lopsidedThresh && topRatio < 0.18) {
+          voidIssue = {
+            kind: 'low-coverage-void',
+            gapPx: Math.round(bottomGap),
+            gapRatio: Number(bottomRatio.toFixed(3)),
+            threshold: Number(lopsidedThresh.toFixed(2)),
+            startY: Math.round(merged[merged.length - 1][1]),
+            endY: Math.round(usableBottom),
+            coveredRatio: Number(coveredRatio.toFixed(3)),
+            message: `low vertical coverage (${Math.round(coveredRatio * 100)}%) with ${Math.round(bottomGap)}px (${Math.round(bottomRatio * 100)}%) continuous empty space below top content`,
+          };
+        } else if (coveredRatio < 0.18 && topRatio >= lopsidedThresh && bottomRatio < 0.18) {
+          voidIssue = {
+            kind: 'low-coverage-void',
+            gapPx: Math.round(topGap),
+            gapRatio: Number(topRatio.toFixed(3)),
+            threshold: Number(lopsidedThresh.toFixed(2)),
+            startY: Math.round(usableTop),
+            endY: Math.round(merged[0][0]),
+            coveredRatio: Number(coveredRatio.toFixed(3)),
+            message: `low vertical coverage (${Math.round(coveredRatio * 100)}%) with ${Math.round(topGap)}px (${Math.round(topRatio * 100)}%) continuous empty space above bottom content`,
+          };
+        }
+      }
+    }
+  }
+
   return {
     slideIndex: expectedIdx + 1,
     activeSlideIndex: activeIdx + 1,
@@ -1179,6 +1727,8 @@ async function probeActiveSlide(expectedIdx, maxChars) {
     visibleChars,
     densityExceeded: visibleChars > maxChars,
     overflowIssues: uniqueOverflow.slice(0, 12),
+    overlapIssues: overlapIssues.slice(0, 12),
+    voidIssue,
     brokenImages,
     exposedInactiveControls: exposedInactiveControls.slice(0, 12),
     crossSlideBleeds: crossSlideBleeds.slice(0, 12),
@@ -1215,38 +1765,61 @@ function verifyPngFile(filePath) {
   return { ok: validPng, bytes: buf.length };
 }
 
-function formatTerminalReport(report) {
+function formatSlideMetricsLines(slides, maxChars, indent = '  ') {
   const lines = [];
-  lines.push('');
-  lines.push(`=== Explainer Notebook QA Report ===`);
-  lines.push(`File     : ${report.file}`);
-  lines.push(`Viewport : ${report.viewport.width}x${report.viewport.height} | Engine: ${report.engine}`);
-  lines.push(`Slides   : ${report.slideCount} | InlineImg: ${report.inlineImages.kb} KB (${report.inlineImages.count} items, budget ${report.inlineImages.maxKb} KB) | Screenshots: ${report.outDir}`);
-  lines.push('');
-
-  lines.push('--- Per-Slide Metrics ---');
-  for (const s of report.slides) {
+  for (const s of slides) {
     const flags = [];
     if (s.overflowIssues.length) flags.push(`RED:overflow(${s.overflowIssues.length})`);
+    if (s.overlapIssues && s.overlapIssues.length) flags.push(`RED:overlap(${s.overlapIssues.length})`);
     if (s.brokenImages.length) flags.push(`RED:broken_img(${s.brokenImages.length})`);
     if (s.exposedInactiveControls.length) flags.push(`RED:exposed_ctrl(${s.exposedInactiveControls.length})`);
     if (s.crossSlideBleeds.length) flags.push(`RED:cross_slide(${s.crossSlideBleeds.length})`);
     if (s.parallaxIssues && s.parallaxIssues.length) flags.push(`RED:parallax(${s.parallaxIssues.length})`);
-    if (s.densityExceeded) flags.push(`WARN:dense(${s.visibleChars}>${report.maxChars})`);
+    if (s.densityExceeded) flags.push(`WARN:dense(${s.visibleChars}>${maxChars})`);
+    if (s.voidIssue) flags.push(`WARN:dead_void(${Math.round(s.voidIssue.gapRatio * 100)}%)`);
     const badge = flags.length ? flags.join(', ') : 'OK';
     lines.push(
-      `  Slide ${String(s.slideIndex).padStart(2, '0')} [${s.slideId}] chars=${s.visibleChars}` +
+      `${indent}Slide ${String(s.slideIndex).padStart(2, '0')} [${s.slideId}] chars=${s.visibleChars}` +
       ` | mid=${path.basename(s.screenshots.mid)} | end=${path.basename(s.screenshots.end)} | ${badge}`
     );
   }
+  return lines;
+}
 
+function formatTerminalReport(report) {
+  const lines = [];
+  const multi = Array.isArray(report.viewportReports) && report.viewportReports.length > 1;
   lines.push('');
+  lines.push(`=== Explainer Notebook QA Report ===`);
+  lines.push(`File     : ${report.file}`);
+  if (multi) {
+    lines.push(`Viewports: ${report.viewports.map(formatViewport).join(', ')} | Engine: ${report.engine}`);
+  } else {
+    lines.push(`Viewport : ${formatViewport(report.viewport)} | Engine: ${report.engine}`);
+  }
+  lines.push(`Slides   : ${report.slideCount} | InlineImg: ${report.inlineImages.kb} KB (${report.inlineImages.count} items, budget ${report.inlineImages.maxKb} KB) | Screenshots: ${report.outDir}`);
+  lines.push('');
+
+  if (multi) {
+    for (const vr of report.viewportReports) {
+      const vpTag = formatViewport(vr.viewport);
+      lines.push(`--- Per-Slide Metrics [${vpTag}] (${vr.outDir}) ---`);
+      lines.push(...formatSlideMetricsLines(vr.slides, report.maxChars));
+      lines.push('');
+    }
+  } else {
+    lines.push('--- Per-Slide Metrics ---');
+    lines.push(...formatSlideMetricsLines(report.slides, report.maxChars));
+    lines.push('');
+  }
+
   lines.push(`--- Red Blockers (${report.blockers.length}) ---`);
   if (report.blockers.length === 0) {
     lines.push('  [PASS] 0 blockers found.');
   } else {
     for (const b of report.blockers) {
-      lines.push(`  [FAIL] [${b.category}] ${b.message}`);
+      const vpPrefix = multi && b.viewport ? `[${b.viewport}] ` : '';
+      lines.push(`  [FAIL] [${b.category}] ${vpPrefix}${b.message}`);
     }
   }
 
@@ -1256,7 +1829,8 @@ function formatTerminalReport(report) {
     lines.push('  [PASS] 0 warnings.');
   } else {
     for (const w of report.warnings) {
-      lines.push(`  [WARN] [${w.category}] ${w.message}`);
+      const vpPrefix = multi && w.viewport ? `[${w.viewport}] ` : '';
+      lines.push(`  [WARN] [${w.category}] ${vpPrefix}${w.message}`);
     }
   }
 
@@ -1266,23 +1840,10 @@ function formatTerminalReport(report) {
   return lines.join('\n');
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  if (opts.help || !opts.input) {
-    printHelp();
-    process.exit(opts.help ? 0 : 2);
-  }
-
-  const targetPath = path.resolve(opts.input);
-  if (!fs.existsSync(targetPath)) {
-    throw new Error(`Input HTML file not found: ${targetPath}`);
-  }
-
-  const slug = path.basename(targetPath, path.extname(targetPath)).replace(/[^a-zA-Z0-9_-]+/g, '-');
-  const outDir = opts.outDir || fs.mkdtempSync(path.join(os.tmpdir(), `explainer-qa-${slug}-`));
-  fs.mkdirSync(outDir, { recursive: true });
-
-  const session = await openBrowserSession(opts);
+async function runViewportAudit({ targetPath, opts, viewport, vpOutDir }) {
+  fs.mkdirSync(vpOutDir, { recursive: true });
+  const vpLabel = formatViewport(viewport);
+  const session = await openBrowserSession({ ...opts, viewport });
   try {
     session.setSlideLabel('slide-01');
     await session.goto(pathToFileURL(targetPath).href);
@@ -1310,18 +1871,18 @@ async function main() {
       }
 
       await sleep(opts.midMs);
-      const midPath = path.join(outDir, `${label}-mid.png`);
+      const midPath = path.join(vpOutDir, `${label}-mid.png`);
       await session.screenshot(midPath);
 
       const waitRemain = Math.max(0, opts.endMs - opts.midMs);
       if (waitRemain > 0) await sleep(waitRemain);
-      const endPath = path.join(outDir, `${label}-end.png`);
+      const endPath = path.join(vpOutDir, `${label}-end.png`);
       await session.screenshot(endPath);
 
       const midCheck = verifyPngFile(midPath);
       const endCheck = verifyPngFile(endPath);
 
-      const slideData = await session.evaluate(probeActiveSlide, i, opts.maxChars);
+      const slideData = await session.evaluate(probeActiveSlide, i, opts.maxChars, opts.maxVoidRatio);
       slideData.screenshots = {
         mid: midPath,
         midValid: midCheck.ok,
@@ -1345,6 +1906,7 @@ async function main() {
         extSeen.add(key);
         blockers.push({
           category: 'external_cdn',
+          viewport: vpLabel,
           slide: req.slide,
           message: `Blocked external ${req.resourceType} request (${req.slide}): ${req.url}`,
           detail: req,
@@ -1356,6 +1918,8 @@ async function main() {
         extSeen.add(ref.url);
         blockers.push({
           category: 'external_cdn',
+          viewport: vpLabel,
+          docLevelKey: `external_ref|${ref.tag}|${ref.url}`,
           slide: 'document',
           message: `External URL in <${ref.tag}> (${ref.attr}): ${ref.url}`,
           detail: ref,
@@ -1367,6 +1931,7 @@ async function main() {
     for (const err of [...diag.consoleErrors, ...diag.pageErrors]) {
       blockers.push({
         category: 'console_error',
+        viewport: vpLabel,
         slide: err.slide,
         message: `[${err.type}] (${err.slide}): ${err.text}`,
         detail: err,
@@ -1377,30 +1942,54 @@ async function main() {
     for (const dup of meta.duplicateIds) {
       blockers.push({
         category: 'cross_slide',
+        viewport: vpLabel,
+        docLevelKey: `dup_id|${dup.id}`,
         slide: 'document',
         message: `Duplicate DOM id="#${dup.id}" appears ${dup.count} times (${dup.locations.map(l => `${l.tag}@slide${l.slide ?? '?'}`).join(', ')})`,
         detail: dup,
       });
     }
 
-    // Aggregate broken images across document + per-slide checks
+    // Aggregate per-slide checks
     const brokenSeen = new Set();
     for (const s of slideReports) {
       if (s.densityExceeded) {
         warnings.push({
           category: 'text_density',
+          viewport: vpLabel,
           slide: s.slideIndex,
           message: `Slide ${s.slideIndex} (${s.slideId}) has ${s.visibleChars} visible chars (threshold: ${opts.maxChars})`,
           detail: { visibleChars: s.visibleChars, maxChars: opts.maxChars },
         });
       }
 
+      if (s.voidIssue) {
+        warnings.push({
+          category: 'dead_void',
+          viewport: vpLabel,
+          slide: s.slideIndex,
+          message: `Slide ${s.slideIndex} (${s.slideId}) ${s.voidIssue.message}`,
+          detail: s.voidIssue,
+        });
+      }
+
       for (const ov of s.overflowIssues) {
         blockers.push({
           category: 'overflow',
+          viewport: vpLabel,
           slide: s.slideIndex,
           message: `Slide ${s.slideIndex} (${s.slideId}) ${ov.axis} overflow on ${ov.scope}`,
           detail: ov,
+        });
+      }
+
+      for (const col of (s.overlapIssues || [])) {
+        blockers.push({
+          category: 'overlap',
+          viewport: vpLabel,
+          slide: s.slideIndex,
+          message: `Slide ${s.slideIndex} (${s.slideId}) ${col.message}`,
+          detail: col,
         });
       }
 
@@ -1410,6 +1999,7 @@ async function main() {
           brokenSeen.add(key);
           blockers.push({
             category: 'broken_image',
+            viewport: vpLabel,
             slide: s.slideIndex,
             message: `Slide ${s.slideIndex} broken <img> (naturalWidth=${img.naturalWidth}): ${img.srcPreview || '(empty src)'}`,
             detail: img,
@@ -1420,6 +2010,7 @@ async function main() {
       for (const ctrl of s.exposedInactiveControls) {
         blockers.push({
           category: 'cross_slide',
+          viewport: vpLabel,
           slide: s.slideIndex,
           message: `Slide ${s.slideIndex}: inactive Slide ${ctrl.inactiveSlide} control ${ctrl.control} remains clickable (pointer-events=${ctrl.pointerEvents})`,
           detail: ctrl,
@@ -1432,6 +2023,7 @@ async function main() {
           : `clicking ${bleed.triggerControl} mutated inactive Slide ${bleed.affectedSlide} (${bleed.mutations.join(', ')})`;
         blockers.push({
           category: 'cross_slide',
+          viewport: vpLabel,
           slide: s.slideIndex,
           message: `Slide ${s.slideIndex}: ${desc}`,
           detail: bleed,
@@ -1441,6 +2033,7 @@ async function main() {
       for (const px of (s.parallaxIssues || [])) {
         blockers.push({
           category: 'parallax_stage',
+          viewport: vpLabel,
           slide: s.slideIndex,
           message: `Slide ${s.slideIndex} (${s.slideId}): ${px.message}`,
           detail: px,
@@ -1450,22 +2043,12 @@ async function main() {
       if (!s.screenshots.midValid || !s.screenshots.endValid) {
         blockers.push({
           category: 'screenshot',
+          viewport: vpLabel,
           slide: s.slideIndex,
           message: `Slide ${s.slideIndex} screenshot capture failed or produced invalid PNG`,
           detail: s.screenshots,
         });
       }
-    }
-
-    // Inline data:image/ total byte budget check (yellow warning, non-blocking)
-    const inlineImages = scanInlineImages(targetPath, opts.maxInlineImageKb);
-    if (inlineImages.exceeded) {
-      warnings.push({
-        category: 'inline_image_budget',
-        slide: 'document',
-        message: `Inline data:image/ total size is ${inlineImages.kb} KB across ${inlineImages.count} item(s) (budget: ${opts.maxInlineImageKb} KB)`,
-        detail: inlineImages,
-      });
     }
 
     // Also flag any broken image sitting on slides that might not have been reached
@@ -1476,6 +2059,7 @@ async function main() {
           brokenSeen.add(key);
           blockers.push({
             category: 'broken_image',
+            viewport: vpLabel,
             slide: img.slide || 'document',
             message: `Slide ${img.slide || '?'} broken <img> (naturalWidth=${img.naturalWidth}): ${img.srcPreview || '(empty src)'}`,
             detail: img,
@@ -1484,39 +2068,118 @@ async function main() {
       }
     }
 
-    const failed = blockers.length > 0 || (opts.strictWarnings && warnings.length > 0);
-    const exitCode = failed ? 1 : 0;
-
-    const report = {
-      passed: !failed,
-      exitCode,
-      file: targetPath,
+    return {
       engine: session.engineName,
       browser: session.executablePath,
-      viewport: opts.viewport,
-      maxChars: opts.maxChars,
-      maxInlineImageKb: opts.maxInlineImageKb,
-      inlineImages,
-      outDir,
+      viewport,
+      outDir: vpOutDir,
       slideCount: meta.slideCount,
-      summary: {
-        blockers: blockers.length,
-        warnings: warnings.length,
-      },
+      passed: blockers.length === 0 && (!opts.strictWarnings || warnings.length === 0),
       blockers,
       warnings,
       slides: slideReports,
     };
-
-    if (opts.json) {
-      console.log(JSON.stringify(report, null, 2));
-    } else {
-      console.log(formatTerminalReport(report));
-    }
-    process.exitCode = exitCode;
   } finally {
     await session.close();
   }
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help || !opts.input) {
+    printHelp();
+    process.exit(opts.help ? 0 : 2);
+  }
+
+  const targetPath = path.resolve(opts.input);
+  if (!fs.existsSync(targetPath)) {
+    throw new Error(`Input HTML file not found: ${targetPath}`);
+  }
+
+  const slug = path.basename(targetPath, path.extname(targetPath)).replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const outDir = opts.outDir || fs.mkdtempSync(path.join(os.tmpdir(), `explainer-qa-${slug}-`));
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const multi = opts.viewports.length > 1;
+  const viewportReports = [];
+  for (const vp of opts.viewports) {
+    const vpOutDir = multi ? path.join(outDir, formatViewport(vp)) : outDir;
+    const res = await runViewportAudit({ targetPath, opts, viewport: vp, vpOutDir });
+    viewportReports.push(res);
+  }
+
+  const blockers = [];
+  const warnings = [];
+  const docLevelSeen = new Set();
+
+  for (const vr of viewportReports) {
+    for (const b of vr.blockers) {
+      if (b.docLevelKey) {
+        if (docLevelSeen.has(b.docLevelKey)) continue;
+        docLevelSeen.add(b.docLevelKey);
+      }
+      const { docLevelKey: _ignore, ...clean } = b;
+      blockers.push(clean);
+    }
+    for (const w of vr.warnings) {
+      warnings.push(w);
+    }
+  }
+
+  // Inline data:image/ total byte budget check (document-level yellow warning, non-blocking)
+  const inlineImages = scanInlineImages(targetPath, opts.maxInlineImageKb);
+  if (inlineImages.exceeded) {
+    warnings.push({
+      category: 'inline_image_budget',
+      slide: 'document',
+      message: `Inline data:image/ total size is ${inlineImages.kb} KB across ${inlineImages.count} item(s) (budget: ${opts.maxInlineImageKb} KB)`,
+      detail: inlineImages,
+    });
+  }
+
+  const failed = blockers.length > 0 || (opts.strictWarnings && warnings.length > 0);
+  const exitCode = failed ? 1 : 0;
+  const first = viewportReports[0];
+
+  const report = {
+    passed: !failed,
+    exitCode,
+    file: targetPath,
+    engine: first.engine,
+    browser: first.browser,
+    viewport: opts.viewports[0],
+    viewports: opts.viewports,
+    maxChars: opts.maxChars,
+    maxInlineImageKb: opts.maxInlineImageKb,
+    maxVoidRatio: opts.maxVoidRatio,
+    inlineImages,
+    outDir,
+    slideCount: first.slideCount,
+    summary: {
+      blockers: blockers.length,
+      warnings: warnings.length,
+      viewportsPassed: viewportReports.filter(v => v.passed).length,
+      viewportsTotal: viewportReports.length,
+    },
+    blockers,
+    warnings,
+    slides: first.slides,
+    viewportReports: viewportReports.map(vr => ({
+      viewport: vr.viewport,
+      outDir: vr.outDir,
+      passed: vr.passed,
+      blockers: vr.blockers.map(({ docLevelKey: _ignore, ...rest }) => rest),
+      warnings: vr.warnings,
+      slides: vr.slides,
+    })),
+  };
+
+  if (opts.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(formatTerminalReport(report));
+  }
+  process.exitCode = exitCode;
 }
 
 main().catch(err => {

@@ -1,4 +1,4 @@
-# 可选透明拆层轻视差制作指南（Parallax Hero Guide v2.2）
+# 可选透明拆层轻视差制作指南（Parallax Hero Guide v2.2.1）
 
 > **定位声明（纯可选增强）**：Explainer Notebook 的默认主线依然是 **100% 零依赖纯 SVG 矢量讲解体系（v2.1）**。即便没有图像生成环境，开源用户也可零依赖完整跑通全部 6 类基础组件与自动质检流程。本指南仅作为 **组件 ⑦（首屏具象透明拆层轻视差页）** 的可选扩展，在确实需要立体景深感的首屏或具象实物隐喻页时按需启用。
 
@@ -134,12 +134,19 @@ STRICT NEGATIVE CONSTRAINTS:
 
 ---
 
-## 4. 接入页面与交付验收
+## 4. 接入页面、工艺备忘与交付验收
+
+### 实操工艺备忘（抠底去灰影与光效防溢出）
+
+- **白底立体物件抠底去灰影**：处理白色或浅色立体物件（如设备外壳、纸页、模型主体）时，推荐采用边缘泛洪抠底保住白色主体内部，同时裁除原图烘焙的灰底阴影，改由前端 CSS `filter: drop-shadow(...)` 实时渲染柔和投影，可避免透明层叠在淡蓝方格纸上出现白边或硬灰块。
+- **舞台扫光等装饰层收敛边界**：若在视差舞台内叠加扫光、反光条等装饰光效，建议将装饰层约束在容器 `inset: 0` 内，通过 `background-position` 或 `clip-path` 驱动位移动画（而非把超宽子元素移出容器边界），既能保留通透光效，又能避免触发视差容器内部溢出告警。
+
+### 接入与验收步骤
 
 1. **套用标准骨架**：在 [component_cheatsheet.md](component_cheatsheet.md#7-首屏具象透明拆层轻视差页可选增强) 中复制 **组件 ⑦** 骨架，将 `manifest.json` 的各层 `data_uri` 填入 `<img class="px-layer" data-depth="...">`，在前景叠放锐利 HTML/SVG 指标 HUD。
 2. **接入翻页器生命周期**：在主翻页器 `triggerSlide(idx)` 中调用 `pxStage.setActive(idx === heroSlideIdx)`，确保离页立即停止 `requestAnimationFrame`。
 3. **运行自动化质检**：
    ```bash
-   node scripts/qa_deck.mjs path/to/deck.html --viewport 1440x810 --max-inline-image-kb 300 --out-dir /tmp/deck-qa
+   node scripts/qa_deck.mjs path/to/deck.html --dual-viewport --max-inline-image-kb 300 --out-dir /tmp/deck-qa
    ```
-   确认 `[data-parallax-stage]` / `.px-stage-wrap` 图层完整、无容器内部裁切溢出（0 红灯），并核查 `inline_image_budget` 体积告警与 `slide-01-mid.png` / `slide-01-end.png` 视觉效果。
+   确认双视口（`1440×810` 与 `1180×720`）下 `[data-parallax-stage]` / `.px-stage-wrap` 图层完整、无容器内部裁切溢出且无元素碰撞（0 红灯），并核查 `inline_image_budget` / `dead_void` 提示与各视口中段/终态截图效果。
