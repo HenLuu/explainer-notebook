@@ -1,0 +1,118 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background-color: #ffffff;
+      background-image:
+        linear-gradient(to right, rgba(206, 220, 238, 0.56) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(206, 220, 238, 0.56) 1px, transparent 1px);
+      background-size: 32px 32px;
+      font-family: "HandLocal", "PingFangLocal", sans-serif;
+    }
+
+    #stage-clip {
+      position: absolute;
+      inset: 0;
+    }
+
+    #scene-svg {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: visible;
+    }
+
+    .ink {
+      fill: none;
+      stroke: #1d2129;
+      stroke-width: 3.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .ink-fill {
+      fill: #ffffff;
+      stroke: #1d2129;
+      stroke-width: 3.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .hand-title {
+      font-family: "HandLocal", "PingFangLocal", sans-serif;
+      font-weight: 700;
+      fill: #1d2129;
+    }
+
+    .hand-sub {
+      font-family: "PingFangLocal", "HandLocal", sans-serif;
+      font-weight: 500;
+      fill: #5a606c;
+    }
+  </style>
+
+  <div id="root" data-composition-id="stage-layer" data-width="1920" data-height="1080">
+    <!-- Keep primary visuals above y=910 so bottom 150px stays clean for subtitles or hybrid oil-subtitle burn -->
+    <div id="stage-clip" class="clip" data-start="0" data-duration="12" data-track-index="0">
+      <svg id="scene-svg" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+        <g id="hdr-group">
+          <path id="hdr-hl" d="M 620 112 Q 960 104 1300 114 L 1294 156 Q 960 148 614 156 Z" fill="#ffe872" />
+          <text x="960" y="142" text-anchor="middle" class="hand-title" font-size="60">一源双出 · 手绘机理舞台</text>
+          <text x="960" y="196" text-anchor="middle" class="hand-sub" font-size="28">同一套确定性 SVG 场景，支持网页逐拍点击与 4K 动画渲染</text>
+        </g>
+
+        <!-- Sample Ground Horizon & Moving Flow Token (Replace per topic!) -->
+        <path class="ink" d="M 180 760 Q 960 752 1740 760" />
+
+        <rect x="260" y="450" width="280" height="170" rx="20" fill="#eef5ff" stroke="#1d2129" stroke-width="3.6" />
+        <text x="400" y="548" text-anchor="middle" class="hand-title" font-size="38">输入源</text>
+
+        <rect x="1380" y="450" width="280" height="170" rx="20" fill="#eaf9f0" stroke="#1d2129" stroke-width="3.6" />
+        <text x="1520" y="548" text-anchor="middle" class="hand-title" font-size="38">目标产物</text>
+
+        <path id="flow-line" class="ink" d="M 540 535 Q 960 400 1380 535" stroke="#1842b8" stroke-width="5" pathLength="1" stroke-dasharray="1 1.2" stroke-dashoffset="1.1" />
+
+        <g id="flow-token" transform="translate(560 535)">
+          <rect x="-46" y="-34" width="92" height="68" rx="14" fill="#ffe872" stroke="#1d2129" stroke-width="3.4" />
+          <text x="0" y="11" text-anchor="middle" class="hand-title" font-size="28">SVG</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <script>
+    const DURATION = 12;
+    const cl = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+    const seg = (t, a, b) => cl((t - a) / (b - a));
+    const easeInOut = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
+
+    // Pure deterministic scene renderer — shared 1:1 with Mode A interactive HTML!
+    function renderScene(t) {
+      const p = easeInOut(seg(t, 1.5, 9.5));
+      const x = 560 + (1360 - 560) * p;
+      const y = 535 - Math.sin(Math.PI * p) * 105;
+      const rot = Math.sin(t * 4) * 3.5;
+      const token = document.getElementById("flow-token");
+      if (token) token.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})`);
+    }
+
+    const tl = gsap.timeline({ paused: true });
+    const clock = { t: 0 };
+    tl.to(clock, { t: DURATION, duration: DURATION, ease: "none", onUpdate: () => renderScene(clock.t) }, 0);
+
+    gsap.set("#hdr-group", { opacity: 0, y: 14 });
+    gsap.set("#hdr-hl", { scaleX: 0, svgOrigin: "614 134" });
+
+    tl.to("#hdr-group", { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 0.15);
+    tl.to("#hdr-hl", { scaleX: 1, duration: 0.5, ease: "power3.out" }, 0.45);
+    tl.to("#flow-line", { strokeDashoffset: 0, duration: 1.6, ease: "power2.inOut" }, 1.4);
+
+    window.__timelines["stage-layer"] = tl;
+    renderScene(0);
+    tl.seek(0);
+  </script>
+</template>

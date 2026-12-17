@@ -1,0 +1,174 @@
+<!doctype html>
+<html
+  lang="zh-CN"
+  data-composition-variables='[
+    {"id":"topicTitle","type":"string","label":"Topic Title","default":"Explainer Notebook 4K Video"},
+    {"id":"showSubtitles","type":"boolean","label":"Show Built-in Subtitles & Chapters","default":true},
+    {"id":"showChapters","type":"boolean","label":"Show Chapter Progress Bar","default":true},
+    {"id":"bottomSafeHeight","type":"number","label":"Bottom Safe Zone (px on 1080p)","default":150}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      /* Replace with subsetted local CJK fonts from scripts/subset_cjk_font.py */
+      /*
+      @font-face {
+        font-family: "HandLocal";
+        src: url("assets/fonts/HandBold.otf") format("opentype");
+        font-weight: 700;
+        font-style: normal;
+      }
+      @font-face {
+        font-family: "PingFangLocal";
+        src: url("assets/fonts/BodyMedium.otf") format("opentype");
+        font-weight: 500;
+        font-style: normal;
+      }
+      */
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #ffffff;
+        font-family: "HandLocal", "PingFangLocal", sans-serif;
+      }
+
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #ffffff;
+      }
+
+      #stage-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+      }
+
+      /* Optional circular talking-head PiP bubble (feed output from scripts/prep_portrait.py) */
+      #speaker-circle {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 224px;
+        height: 224px;
+        border-radius: 50%;
+        overflow: hidden;
+        border: 3.5px solid #1d2129;
+        box-shadow:
+          0 16px 34px rgba(29, 33, 41, 0.18),
+          0 0 0 6px rgba(255, 255, 255, 0.92);
+        background: #f5f3ee;
+        z-index: 25;
+        will-change: transform;
+      }
+
+      #speaker-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: 50% 42%;
+      }
+
+      #captions-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="12"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+    >
+      <!-- Main Dual-Mode SVG + GSAP Stage -->
+      <div
+        id="stage-layer"
+        data-composition-id="stage-layer"
+        data-composition-src="compositions/stage.html"
+        data-start="0"
+        data-duration="12"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- Optional Talking-Head PiP (uncomment when assets/media/webcam.mp4 is prepared) -->
+      <!--
+      <div id="speaker-circle" data-layout-ignore>
+        <video
+          id="speaker-video"
+          class="clip"
+          src="assets/media/webcam.mp4"
+          data-start="0"
+          data-duration="12"
+          data-track-index="1"
+          muted
+          playsinline
+        ></video>
+      </div>
+      -->
+
+      <!-- Optional Continuous Voice Track (uncomment when assets/media/voice.wav is ready) -->
+      <!--
+      <audio
+        id="voice-track"
+        class="clip"
+        src="assets/media/voice.wav"
+        data-start="0"
+        data-duration="12"
+        data-volume="1"
+        data-track-index="2"
+      ></audio>
+      -->
+
+      <!-- Built-in Paper Subtitles & Chapter Progress Bar (generated via scripts/build_hyperframes_subtitles.py) -->
+      <div
+        id="captions-layer"
+        data-composition-id="captions-layer"
+        data-composition-src="compositions/captions.html"
+        data-start="0"
+        data-duration="12"
+        data-track-index="3"
+        data-track-kind="captions"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const speakerEl = document.getElementById("speaker-circle");
+      if (speakerEl) {
+        // Place PiP cleanly above bottom safe zone (y = 780..1004; right side x = 1632)
+        gsap.set(speakerEl, { x: 1632, y: 760, scale: 1 });
+        tl.set(speakerEl, { x: 1632, y: 760, scale: 1 }, 0);
+      }
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

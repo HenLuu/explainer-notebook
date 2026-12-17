@@ -1,72 +1,105 @@
 ---
 name: explainer-notebook
-description: 为论文精读、AI 工具实操、工作流拆解、科普对比与演示汇报生成「实验室方格纸手绘笔记风」单文件高清互动 HTML（纯白淡蓝方格纸、6 类标准组件速查卡 + 可选透明拆层轻视差组件、纯矢量连续变形手绘动画、物理联动模拟器、动态生长手绘柱状图、高清实证原图、学术三线表、N 键演播触发词角标与交付前自动化画面质检）。默认适用于所有视频配套讲解页与普通演示网页；用户当次明确指定其他风格时按当次指定覆盖。
+description: 一源双出双模视觉讲解引擎（v2.3.0）：采用「通用开源底座 + 可插拔风格卡（styles/）」两层架构，同一套纯矢量手绘 SVG 与确定性时钟即可产出【模式 A】单文件离线交互 HTML 讲解网页（点击/空格/方向键逐拍动效、7 类标准组件、N 键演播触发词角标与双视口 qa_deck.mjs 质检）与【模式 B】HyperFrames 4K 手绘动画视频（消费 oil-subtitle 毫秒级时间轴与章节进度条、内置纸质浮标字幕与 1+2 混拼无字安全区开关、人像预处理、Retina 真机切片、中文字库按需子集化与四步视频质检门禁）。内置实验室方格纸经典风与 Freehand 手绘剧场风两张风格卡，主角造型与道具每期按题材自由变化。
 ---
 
-# Explainer Notebook（实验室手绘笔记讲解体系 v2.2.1）
+# Explainer Notebook（双模手绘视觉讲解引擎 v2.3.0）
 
-以实验室方格纸与手绘墨线为底层视觉识别，为论文解读、AI 工具拆解、工作流对比与录屏演示生成 **100% Retina 矢量高清、单文件离线可跑、零黑话、零 SaaS 杂物** 的互动 HTML。**默认主线仍坚持 v2.1 零依赖纯 SVG 矢量讲解体系**，无生图环境也可完整跑通全流程；v2.2 在此基础上按需提供**可选透明拆层轻视差增强模块**与本地拆层/打包脚本。
+以 **「通用开源底座 + 可插拔风格卡（`styles/`）」** 两层架构，为论文精读、AI 工具实操、工作流拆解、科普对比与 4K 动画短片提供 **一源双出（Single-Source, Dual-Output）** 视觉生产能力：
 
-核心原则：**锁住工艺下限（笔触语言、组件规范、物理动效、离线质量与自动质检门禁），放开创意上限（主角形态、视觉隐喻、组件组合与页面节奏随每期题材自由发挥）。**
+- **模式 A（交互 HTML 讲解网页）**：100% 保留 v2.2.1 零依赖纯 SVG 单文件离线体系，支持鼠标点击 / 空格 / 方向键逐拍触发流畅动效、7 类标准组件（含可选透明拆层轻视差）、`N` 键隐藏式演播触发词角标与 `scripts/qa_deck.mjs` 双视口自动质检——适合日常讲解、独立分享与工作流一第一遍录屏操作。
+- **模式 B（HyperFrames 4K 动画视频）**：同一套手绘 SVG 场景与物理动效积木由 GSAP 暂停时间轴驱动，直接消费 `oil-subtitle` 前半段定稿的 `subtitle-transcript.json` + `subtitle-chapters.json` 毫秒级时间轴，并配套人像预处理、Retina 真机切片、中文字库按需子集化、内置纸质浮标字幕/章节进度条（含 1+2 混拼 `--no-subtitles` 安全区开关）与 `scripts/verify_video.py` 四步门禁，一次性渲染真 4K（`3840×2160`, 30fps）MP4。
 
-## 1. 适用边界与例外
+核心原则：**锁住工艺下限（笔触语言、确定性物理动效、清晰度与双模自动质检门禁），放开创意上限（风格卡自由选用或拆用积木，主角造型、视觉隐喻与道具每期按题材自由变化，不固定单一角色 IP）。**
 
-- **默认全面启用**：所有视频配套讲解 HTML、论文精读页、工具/工作流对比页与日常演示网页。
-- **例外覆盖**：若用户当次明确指定其他视觉体系（如深色品牌官网风、纯幻灯片导出或特定交互仿真体系），按当次指定覆盖。
+---
 
-## 2. 按叙事职责选组件与媒介（先查速查卡，不从零盲写）
+## 1. 两层架构：通用底层 + 可插拔风格卡（`styles/`）
 
-制作每一幕前，**优先查阅 [component_cheatsheet.md](references/component_cheatsheet.md)**，先按本页叙事职责从 6 类基础标准组件（及按需启用的可选组件 ⑦）里选型并遵循字数/版式预算，再在创意位上做当期专属视觉隐喻：
+开工前先确定**输出模式（模式 A / 模式 B / 一源双出）**并选择一张**风格卡**（完整扩展说明见 [styles/README.md](styles/README.md)）：
 
-| 叙事职责 | 推荐组件 / 媒介 | 明确禁区 |
+| 层级 | 模块 | 说明 |
 | :--- | :--- | :--- |
-| **旧痛点 vs 新方案、前后重构对比** | **① 左右反差对照页**（开放双栏 + 手绘虚线中缝 + 红/绿或红/蓝强调色，单栏 ≤ 60 字） | **严禁**给两栏套多层灰底圆角 SaaS 卡片；避免左右条目行数失衡 |
-| **机理演变、因果反转、流程改造、资源变化** | **② 纯矢量连续变形机理页**（直接铺在开放方格纸上、零外框、`pathLength="1"` 自绘线条、物理状态联动，详见 [vector_story_engine.md](references/vector_story_engine.md)） | **严禁**把静态 AI 大图切成几块做 PPT 逐个弹窗；**严禁**用漂浮假笔刷擦矩形遮罩；**严禁**退化成纯文字框流程图 |
-| **实时互动推演、参数变化、步进演示** | **③ 实时步骤模拟器页**（滑块 / 预设步骤按钮 + 实时计量条或状态图，严格容器作用域隔离） | 离页必须暂停并清理计时器；输入框/滑块聚焦时不劫持全局快捷键 |
-| **实测基准对比、多维指标汇报** | **④ 动态生长手绘柱状图 + 学术三线表**（斜线 `hatch` / 点阵 `dots` / 主色实心 + 切页错峰生长） | `feTurbulence` 滤镜（`#rough`）仅限静态坐标轴与红圈，**严禁**挂在生长柱子或逐帧动画组上导致掉帧 |
-| **真实产品、论文原文、软件界面证据** | **⑤ 真机高清截图一屏汇总标注页**（宽 1600–2200px，高质量 WebP Base64 内联 + 百分比编号气泡与右侧图注） | **严禁**把多页 PDF 压成模糊低清截图；不给真图硬套伪手绘滤镜；禁止用固定像素坐标定位气泡 |
-| **方法论总结、可暂停截屏收藏模板** | **⑥ 高对比可收藏提示词卡**（2.5px 墨线外框 + 结构化参数块 + 正文 ≥ 15px + 四周 ≥ 15% 留白） | **严禁**塞成 20 行 11px 密字墙，导致视频压缩后无法阅读 |
-| **首屏 Hero 空间纵深 / 具象实物隐喻**（可选增强） | **⑦ 可选透明拆层轻视差页**（2–4 层真透明 WebP ≤ 150 KB + ≤ 24px 轻视差 + 前景锐利 HTML/SVG 数字 HUD，详见 [parallax_hero_guide.md](references/parallax_hero_guide.md) 与 `scripts/prepare_parallax_layers.py`） | **严禁**替代组件 ② 核心机理动画或改动组件 ⑤ 真机截图；**严禁**内联 MP4 视频或拿假透明白底硬叠 |
-| **可选具象氛围图或复杂生活场景隐喻**（非动态机理页） | 可按 [illustration_prompt_guide.md](references/illustration_prompt_guide.md) 生成纯白底高清无字手绘插画 | 仅作辅助配图，不拿静态生图替代核心机理动画 |
+| **上层风格卡（按需插拔 / 积木混搭）** | [styles/lab-grid-classic.md](styles/lab-grid-classic.md) | **实验室方格纸经典讲解风**（默认）：纯白 `#ffffff` + 淡蓝方格线、利落墨线、高对比图表与对照页 |
+| | [styles/freehand-theatre.md](styles/freehand-theatre.md) | **Freehand 手绘剧场风**（可选）：暖白格纸、物理弹性形变与 6fps 微颤、机械传送带/活板门、和纸胶带/红图钉真机证据、纸质浮标字幕（主角造型随题材自由设计） |
+| **底层通用引擎（100% 复用）** | [references/dual_mode_engine.md](references/dual_mode_engine.md) | 一源双出 `renderScene(t)` + `createDualClock` / GSAP 时钟规范、素材脚本契约与四步视频质检 |
+| | [references/component_cheatsheet.md](references/component_cheatsheet.md) | 6 类基础标准组件 + 可选组件 ⑦（透明拆层轻视差）版式与字数预算 |
+| | [references/starter_template.html](references/starter_template.html) | 模式 A 16:9 整屏翻页、逐拍时钟与 `N` 键演播触发词角标底座 |
+| | [references/hyperframes_starter/](references/hyperframes_starter/index.html) | 模式 B HyperFrames 根合成、舞台骨架与纸质字幕/章节进度条底座 |
 
-## 3. 六条工艺底线（锁下限）
+- **默认启用与例外**：默认适用于所有视频配套讲解页、机制拆解网页与手绘动画视频；若用户当次明确指定其他视觉体系（如深色品牌官网风或纯幻灯片导出），按当次指定覆盖。
 
-1. **按口播节奏单线推进，优先 16:9 整屏翻页**：每幕锁死 `100vh` 完整构图，支持方向键、数字键、按钮与防抖滚轮整屏切换，绝不把标题或柱状图截成半截；删尽无关作者名单、BibTeX 框和网站导航栏。
-2. **每页声明 `data-cue` 口播触发词锚点 + `N` 键演播角标**：分镜与编码时为每页 `<section class="slide">` 写入简短 `data-cue`（例如 `data-cue="说到「为什么旧方案会卡壳」→ 切本页"`）。[starter_template.html](references/starter_template.html) 内置的演播触发词角标**默认隐藏**（正式录屏零干扰），演播或排练时按 **`N`** 键随时切换显示/隐藏，切页自动同步当前页触发词；焦点位于 `input` / `textarea` / `select` / `contenteditable` 时不误触发。
-3. **无卡片化实验室方格纸与统一手绘墨线**：纯白底 `#ffffff` 叠 `26px` 淡蓝方格线 `#e3ebf6`，主体内容与矢量动画直接铺在方格纸上呼吸。矢量手绘统一圆头圆角墨线（`2.4–2.8px`、`stroke-linecap:round`、`stroke-linejoin:round`），墨黑 `#1d2129`、次灰 `#5a606c`、荧光黄标题底纹 `#ffe872`、警示红 `#c81e32` / `#e5383f`、高亮彩笔主色（随题材可调，小字对比度 ≥ 4.5:1）。
-4. **零黑话独立可读**：屏幕上任何一句标题、图示标签或对照结论，单拎出来给外行看必须 1 秒懂——禁用脱离上下文的暗语比喻；SVG 画面内禁用依赖系统字体的彩色 Emoji，改用极简 2px 矢量简笔图标。
-5. **多页动画零串页、零卡顿**：同一份 HTML 出现多页带步骤按钮的动画或模拟器时，每页的 DOM ID 必须全局唯一、事件监听器按容器或专属 `data-*` 属性隔离作用域；非激活页必须保持 `pointer-events: none` / `visibility: hidden` / `inert` 防止隐形控件拦截点击；重播（`R` 键 / `↺`）和翻页切换自动复位并暂停非当前页的 `requestAnimationFrame`。
-6. **100% 离线自包含**：所有图片、字体回退与 SVG 全部内联进单文件 HTML，移除一切外部 Google Fonts / CDN / 外部 favicon / 外部图片链接，确保离线与沙箱环境零 404、零破图。
+---
 
-## 4. 创意发挥空间（放上限，防千篇一律）
+## 2. 按叙事职责选组件与媒介（模式 A / B 通用选型）
 
-保留「方格纸 + 手绘墨线 + 物理联动动效 + 零黑话」作为辨识度，**其余设计维度鼓励每期按题材创意变通**：
+制作每一幕前，优先查阅 [component_cheatsheet.md](references/component_cheatsheet.md) 与当前选定的风格卡，按本页叙事职责选型并控制单屏信息密度：
 
-- **主角不锁死**：[vector_story_engine.md](references/vector_story_engine.md) 里的方块小人只是开箱默认角色，不是唯一模板。讲工作流可用流水线齿轮或快递箱，讲知识管理可用索引卡或目录树，讲架构可用管道与终端窗口，讲科学可用分子、光路或天平——**统一的是手绘墨线和物理形变手感，不是期期用同一个角色**。
-- **页面组件自由混搭**：不必每期做成固定页数，也不必每页塞满按钮，按口播节奏从 6 类组件中按需挑选与微调。
-- **实操视频页数柔性参考（可选）**：中段以真机实操或录屏演示为主的视频，可优先参考精简 **2 页结构**（**P1** 同页多拍轻动效总览 + **P2** 一屏速查收藏页），按实际口播节奏灵活增减；此结构仅作可选参考，题材需要更多机理展开或数据对比时照常自由扩展。
-- **每期主色与开屏结构可变**：论文拆解可用「荧光黄/红圈标题 + 悬停译注 + 变形动画」；工具实操可用「钴蓝主色 + 左右反差 + 实时模拟器」；流程拆解可用「森林绿主色 + 柱状图与三线表」。
+| 叙事职责 | 推荐组件 / 积木 | 关键避坑提醒 |
+| :--- | :--- | :--- |
+| **旧痛点 vs 新方案、前后重构对比** | **① 左右反差对照页**（开放双栏 + 手绘虚线中缝，单栏 ≤ 60 字） | 避免给两栏套多层灰底圆角 SaaS 卡片；左右条目保持视觉平衡 |
+| **机理演变、因果反转、流程改造、资源变化** | **② 纯矢量连续变形机理页**（零外框、`pathLength="1"` 自绘线条、物理状态联动，详见 [vector_story_engine.md](references/vector_story_engine.md)；可选配 `freehand-theatre` 传送带/活板门积木） | 避免拿静态 AI 大图切块弹窗或退化成纯文字框流程图；`renderScene(t)` 保持纯确定性 |
+| **实时互动推演、参数变化、步进演示** | **③ 实时步骤模拟器页**（滑块 / 预设步骤按钮 + 实时计量条，严格容器作用域隔离） | 离页暂停并清理计时器；输入框聚焦时不劫持全局快捷键 |
+| **实测基准对比、多维指标汇报** | **④ 动态生长手绘柱状图 + 学术三线表**（斜线 `hatch` / 点阵 `dots` / 主色实心 + 错峰生长） | `#rough` 滤镜仅限静态坐标轴与红圈，不挂在逐帧生长柱子上防掉帧 |
+| **真实产品、论文原文、软件界面证据** | **⑤ 真机高清截图标注页**（模式 A 用百分比编号气泡；模式 B 可配 `scripts/slice_retina.py` 原生清晰切片 + `freehand-theatre` 和纸胶带/手绘红圈） | 保持原生可读尺寸、不强行放大防文字发糊；不给真图硬套伪手绘滤镜 |
+| **方法论总结、可暂停截屏收藏模板** | **⑥ 高对比可收藏提示词卡**（墨线外框 + 结构化参数块 + 正文 ≥ 15px + 四周留白；或配红图钉便利贴） | 避免塞成 20 行 11px 密字墙，确保视频压缩后仍清晰可读 |
+| **首屏 Hero 空间纵深 / 具象实物隐喻**（可选） | **⑦ 可选透明拆层轻视差页**（2–4 层真透明 WebP ≤ 150 KB + ≤ 24px 轻视差 + 前景 HTML/SVG HUD，见 [parallax_hero_guide.md](references/parallax_hero_guide.md)） | 仅作可选增强，不替代组件 ② 核心机理动画或改动组件 ⑤ 真机截图 |
+| **可选具象氛围图**（非动态机理页） | 可参考 [illustration_prompt_guide.md](references/illustration_prompt_guide.md) 生成纯白底无字手绘插画 | 仅作静态辅助配图，图内严格零文字 |
 
-## 5. 制作与自动化验收闭环（交付硬门禁）
+---
 
-1. **起步复用底座**：开工前先读 [component_cheatsheet.md](references/component_cheatsheet.md)（6 类基础组件 + 可选组件 ⑦ 规格与字数预算）、[starter_template.html](references/starter_template.html)（16:9 整屏翻页、`data-cue` + `N` 键演播角标与轻量纯矢量方格纸底座）及 [vector_story_engine.md](references/vector_story_engine.md)（纯矢量连续动画引擎）。默认主线全程零生图依赖即可完成。
-2. **可选透明拆层准备（仅启用组件 ⑦ 时执行）**：遵循 [parallax_hero_guide.md](references/parallax_hero_guide.md) 三阶拆层路由——白底无重叠简图优先走 `python3 scripts/prepare_parallax_layers.py split` 零成本本地切层，大面积前后遮挡图由原生 RGBA 模型拆层后统一走 `python3 scripts/prepare_parallax_layers.py pack` 校验真透明、共享边界框裁切缩放并压成透明 WebP（2–4 层建议合计 ≤ 150 KB），目检 `qa_layers_composite.png` 无白边错位后再内联。
-3. **交付前必跑自动画面质检（`scripts/qa_deck.mjs`）**：完成单文件 HTML 后，推荐直接跑**双视口质检**（标准 `1440×810` + 窄屏/侧栏 `1180×720`；自动探测 Playwright / Puppeteer 或系统 Chromium，零额外依赖直接运行）：
+## 3. 通用开源工艺底线（模式 A + 模式 B）
+
+1. **一源双出确定性时钟**：同一核心动画优先写为纯函数 `renderScene(t)`——模式 A 由 [starter_template.html](references/starter_template.html) 内置 `createDualClock` 支持点击 / 空格 / 方向键平滑逐拍推进；模式 B 直接挂到 GSAP 暂停时间轴按帧步进（详见 [dual_mode_engine.md](references/dual_mode_engine.md)）。禁止在动画中混入 `Date.now()` 或未播种的 `Math.random()`。
+2. **每页 `data-cue` 口播锚点 + `N` 键演播角标（模式 A）**：每页 `<section class="slide">` 写明简短 `data-cue`；角标默认隐藏，排练或录屏按 `N` 键切换显示/隐藏，切页自动同步，输入框聚焦时不误触发。
+3. **开放纸面与清晰墨线**：主体内容与矢量动画直接在方格纸上呼吸；零黑话、独立可读，SVG 画布内优先用极简纯矢量图标替代依赖系统字体的彩色 Emoji。
+4. **多页动画零串页、100% 离线自包含（模式 A）**：每页 DOM ID 全局唯一、事件按容器或专属 `data-*` 属性隔离；非激活页保持 `inert` / `visibility: hidden`；单文件 HTML 内联全部样式、脚本与图片，零外部 CDN。
+5. **真机原生清晰度与中文字库子集化（模式 B）**：真机录屏统一用 `scripts/slice_retina.py` 按原生可读尺寸裁切（不强行放大）；自定义中文字体一律用 `scripts/subset_cjk_font.py` 按工程实际字符抽取轻量 `.otf` / `.woff2` 放入 `assets/fonts/`，避免超限或缺字。
+6. **字幕双模式与底部安全区（模式 B）**：
+   - **纯工作流二模式**：用 `scripts/build_hyperframes_subtitles.py` 直接消费 `oil-subtitle` 的 `subtitle-transcript.json` 与 `subtitle-chapters.json`，在唯一一遍 HyperFrames 4K 渲染中画入纸质动效字幕与同风格章节进度条。
+   - **1+2 混拼模式**：传入 `--no-subtitles`（或在渲染时传 `--variables '{"showSubtitles":false}'`）关闭内置字幕与进度条，并确保主舞台核心内容留在 `y <= 910`（预留底部 `150px` 安全区），产出 4K 无字开场裸片供后续合流交 `oil-subtitle` 统一烧录。
+
+---
+
+## 4. 开源脚本工具箱（`scripts/`）与双模验收门禁
+
+### 4.1 通用素材与字幕脚本
+
+| 脚本 | 职责 | 典型用法 |
+| :--- | :--- | :--- |
+| `scripts/prepare_parallax_layers.py` | 组件 ⑦ 本地透明拆层（`split`）与真 RGBA 打包校验（`pack`） | `python3 scripts/prepare_parallax_layers.py pack --input ./raw_layers --out-dir ./packed --emit-data-uris` |
+| `scripts/prep_portrait.py` | 人像轨预处理（支持普通视频或 `.screenstudio` 包目录，参数化镜像/裁切/柔光/磨皮锐化/FPS 与音频提取） | `python3 scripts/prep_portrait.py -i ./raw.screenstudio -o ./assets/media/webcam.mp4 --aspect 1:1 --size 720 --fps 30 --mirror` |
+| `scripts/slice_retina.py` | 高分录屏 Retina 无放大清晰切片（支持像素/归一化裁切、JSON 批量清单与 `cua-driver` 录制目录衔接） | `python3 scripts/slice_retina.py -i ./capture.mp4 -o ./assets/media/ui.mp4 --start 2.0 --duration 5.0 --crop 1260:780:140:100` |
+| `scripts/subset_cjk_font.py` | 扫描 HTML / 模板 / JSON 字幕用到汉字，自动探测系统字库（或 `--font`）抽取轻量 `.otf` / `.woff2` | `python3 scripts/subset_cjk_font.py --scan ./project ./subtitle-transcript.json --family Hannotate --weight W7 -o ./project/assets/fonts/HandBold.otf` |
+| `scripts/build_hyperframes_subtitles.py` | 消费 `oil-subtitle` `subtitle-transcript.json` + `subtitle-chapters.json`，生成纸质动效字幕与章节进度条子合成（支持 `--no-subtitles` 与 `--pip-schedule`） | `python3 scripts/build_hyperframes_subtitles.py --transcript ./subtitle-transcript.json --chapters ./subtitle-chapters.json --style freehand-theatre --out-html ./project/compositions/captions.html` |
+
+### 4.2 模式 A 自动验收门禁（`scripts/qa_deck.mjs`）
+
+完成单文件交互 HTML 后，跑双视口质检（标准 `1440×810` + 窄屏/侧栏 `1180×720`）：
+
+```bash
+node scripts/qa_deck.mjs path/to/deck.html --dual-viewport --out-dir /tmp/deck-qa
+```
+
+- **红灯阻断（退出码非 0）**：16:9 纵横向溢出、关键元素重叠碰撞（`[overlap]`）、破图、外链 HTTP(S) CDN、控制台/页面报错、重复 DOM ID、多页按钮串页、视差容器图层缺失或内部裁切溢出。
+- **黄灯提示（不阻断）**：单屏文字密度、中部异常大块空白（`[dead_void]`）、内联 `data:image/` 总字节预算（`[inline_image_budget]`，默认 300 KB）。
+- 清零全部红灯项并逐张目视抽查 `slide-XX-mid.png` / `slide-XX-end.png` 后正式交付。
+
+### 4.3 模式 B 四步自动验收门禁（`scripts/verify_video.py`）
+
+完成 HyperFrames 工程后，严格按四步闭环验收：
+
+1. **Step 1 · 零错误 Lint**：`hyperframes lint --json <project>` 确认 `errorCount == 0`；
+2. **Step 2 · 关键帧抽图目视防遮挡**：`hyperframes snapshot` 导出关键时刻 PNG，实际查看确认字幕、PiP 人像、章节条、真机切片与主角零遮挡；
+3. **Step 3 · 15 秒核心预览**：先以 `--quality draft` 预览核心片段踩点节奏，确认无误再跑全片 4K；
+4. **Step 4 · 真 4K `delivery` 渲染与响度核验**：
    ```bash
-   # 推荐：标准 16:9 + 窄屏/侧栏双视口一次验收（等价于 --viewports 1440x810,1180x720）
-   node scripts/qa_deck.mjs path/to/deck.html --dual-viewport --out-dir /tmp/deck-qa
+   hyperframes render ./project --resolution 4k --quality delivery --fps 30 -o ./out/delivery_4k.mp4
 
-   # 单视口兼容写法（如仅验证 1440×810）
-   node scripts/qa_deck.mjs path/to/deck.html --viewport 1440x810 --out-dir /tmp/deck-qa
+   python3 scripts/verify_video.py \
+     --project ./project \
+     --video ./out/delivery_4k.mp4 \
+     --at 1.0,4.5,8.0,11.5 \
+     --out-dir /tmp/video-qa
    ```
-   脚本会按每个视口逐页执行以下检查，并分别输出各视口截图子目录（双视口下为 `1440x810/`、`1180x720/`）与汇总报告：
-   - **单屏文字密度告警**（黄灯，可用 `--max-chars` 调节阈值）
-   - **中部异常大块空白提示**（黄灯 `[dead_void]`，扫描上下内容间的异常连续空洞带以提示目视复核，不阻断退出码，不锁死极简留白构图，可用 `--max-void-ratio` 调节或置 `0` 关闭）
-   - **单文件内联 `data:image/` 总字节数预算告警**（黄灯 `[inline_image_budget]`，默认 `300 KB`，可用 `--max-inline-image-kb` 调节，不阻断退出码）
-   - **16:9 纵横向溢出与视口裁切检测**（红灯阻断）
-   - **关键元素重叠碰撞检测**（红灯阻断 `[overlap]`：检测标题区与相邻徽标/按钮或同级主要内容块之间的实质重叠，自动排除父子包含、装饰层 `aria-hidden="true"` 及视差舞台内部叠层，不限制版式排布）
-   - **破图 / 外链 HTTP(S) CDN / 控制台与页面报错检测**（红灯阻断）
-   - **全局重复 DOM ID / 非激活页可点击泄露 / 按钮事件串页检测**（红灯阻断）
-   - **可选视差容器（`[data-parallax-stage]` / `.px-stage-wrap`）图层完整性与容器内部裁切溢出检测**（红灯阻断；不含视差容器的页面零触发）
-   - **每页动画中段（约 400ms）与终态（约 1000ms）截图输出**（`slide-XX-mid.png`、`slide-XX-end.png`）
-4. **清零阻断项并目视复核截图**：确认脚本退出码为 `0`（所有视口均 0 红灯阻断项），并逐张目视抽查中段与终态截图——确认无文字撞车、无已退场元素残影、无半透明未落位后，再正式交付最终单文件 HTML。
+   确认输出 `3840×2160`、`30 fps`、`ffmpeg ebur128` 综合响度合格且关键帧目视通过后正式交付。

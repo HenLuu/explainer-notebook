@@ -155,19 +155,83 @@ tr.us td{color:var(--fh);font-weight:600}
 </nav>
 
 <script>
-// Minimal 16:9 Slide Controller + Hidden-by-Default Presenter Cue Badge (press N to toggle)
+// Dual-Mode Beat Clock Helper (Mode A: zero-dep click/Space/Arrow beat stepping; Mode B: same renderScene(t) on GSAP timeline)
+function createDualClock(cfg) {
+  const { beats = [0], transitionMs = 620, onRender, onBeatChange } = cfg;
+  let beatIdx = 0, curT = beats[0] || 0, active = false, rafId = 0;
+
+  function easeInOut(u) {
+    return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+  }
+  function stopAnim() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  }
+  function notify() {
+    if (typeof onBeatChange === 'function') onBeatChange(beatIdx, beats.length);
+  }
+  function goBeat(nextIdx, instant) {
+    const clamped = Math.max(0, Math.min(beats.length - 1, nextIdx));
+    beatIdx = clamped;
+    const targetT = beats[clamped];
+    stopAnim();
+    notify();
+    if (instant || !active || Math.abs(targetT - curT) < 0.001) {
+      curT = targetT;
+      onRender(curT, beatIdx);
+      return;
+    }
+    const startT = curT;
+    const t0 = performance.now();
+    function step(now) {
+      if (!active) { rafId = 0; return; }
+      const u = Math.min(1, (now - t0) / transitionMs);
+      curT = startT + (targetT - startT) * easeInOut(u);
+      onRender(curT, beatIdx);
+      if (u < 1) rafId = requestAnimationFrame(step);
+      else rafId = 0;
+    }
+    rafId = requestAnimationFrame(step);
+  }
+  return {
+    setActive(on) {
+      active = Boolean(on);
+      if (active) goBeat(0, false);
+      else stopAnim();
+    },
+    nextBeat() {
+      if (beatIdx < beats.length - 1) { goBeat(beatIdx + 1, false); return true; }
+      return false;
+    },
+    prevBeat() {
+      if (beatIdx > 0) { goBeat(beatIdx - 1, false); return true; }
+      return false;
+    },
+    jumpBeat(idx) { goBeat(idx, false); },
+    replay() { curT = beats[0] || 0; goBeat(0, true); },
+    getState() { return { beatIdx, totalBeats: beats.length, t: curT }; }
+  };
+}
+
+// Minimal 16:9 Slide Controller + Beat Stepping (Click / Space / Arrow) + Presenter Cue Badge (press N)
 (function(){
   const slides = Array.from(document.querySelectorAll('.slide'));
   const pgNum = document.getElementById('pgNum');
   const progressFill = document.getElementById('progressFill');
   const cueBadge = document.getElementById('cueBadge');
   const cueText = document.getElementById('cueText');
+  const slideClocks = new Map(); // Register per-slide createDualClock via window.__registerSlideClock(slideIdx, clock)
   let cur = 0, lock = 0, cueVisible = false;
+
+  window.__registerSlideClock = (slideIdx, clock) => { slideClocks.set(slideIdx, clock); };
 
   function isTypingTarget(target){
     if(!target || !(target instanceof Element)) return false;
     const tag = target.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable || Boolean(target.closest('[contenteditable="true"]'));
+  }
+  function isInteractiveControl(target){
+    if(!target || !(target instanceof Element)) return false;
+    return Boolean(target.closest('button, a, input, select, textarea, label, [role="button"], .pager, .story-ctl, .sim-ctl'));
   }
   function updateCue(idx){
     if(!cueBadge || !cueText) return;
@@ -183,7 +247,8 @@ tr.us td{color:var(--fh);font-weight:600}
       void sv.getBoundingClientRect();
       requestAnimationFrame(() => sv.classList.remove('down'));
     });
-    // Call each page's player.setActive(idx === pageIdx) here
+    slideClocks.forEach((clk, i) => clk.setActive(i === idx));
+    // Call any custom page player.setActive(idx === pageIdx) here
   }
   function go(idx){
     if(idx < 0 || idx >= slides.length) return;
@@ -199,14 +264,31 @@ tr.us td{color:var(--fh);font-weight:600}
     updateCue(idx);
     triggerSlide(idx);
   }
+  function stepForward(){
+    const clk = slideClocks.get(cur);
+    if(clk && clk.nextBeat()) return;
+    go(cur + 1);
+  }
+  function stepBackward(){
+    const clk = slideClocks.get(cur);
+    if(clk && clk.prevBeat()) return;
+    go(cur - 1);
+  }
   document.getElementById('prevSlideBtn').addEventListener('click', () => go(cur - 1));
   document.getElementById('nextSlideBtn').addEventListener('click', () => go(cur + 1));
   document.getElementById('replaySlideBtn').addEventListener('click', () => triggerSlide(cur));
+  // Click anywhere on an active slide's open stage to advance the next beat (or slide)
+  document.querySelector('.deck').addEventListener('click', e => {
+    if(isInteractiveControl(e.target)) return;
+    const clk = slideClocks.get(cur);
+    if(clk) stepForward();
+  });
   window.addEventListener('keydown', e => {
     if(isTypingTarget(e.target)) return;
     if(e.metaKey || e.ctrlKey || e.altKey) return;
-    if(e.key === 'ArrowRight' || e.key === 'PageDown'){ e.preventDefault(); go(cur + 1); }
-    else if(e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); go(cur - 1); }
+    if(e.key === ' ' || e.code === 'Space'){ e.preventDefault(); stepForward(); }
+    else if(e.key === 'ArrowRight' || e.key === 'PageDown'){ e.preventDefault(); stepForward(); }
+    else if(e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); stepBackward(); }
     else if(e.key === 'r' || e.key === 'R'){ triggerSlide(cur); }
     else if(e.key === 'n' || e.key === 'N'){ cueVisible = !cueVisible; updateCue(cur); }
     else if(e.key >= '1' && e.key <= '9'){ const n = Number(e.key) - 1; if(n < slides.length) go(n); }

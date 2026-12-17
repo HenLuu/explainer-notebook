@@ -1,0 +1,164 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "PingFangLocal", "HandLocal", sans-serif;
+      pointer-events: none;
+    }
+
+    #cap-shell {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    #cap-wrap {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 66px;
+      height: 76px;
+    }
+
+    .cap-zone {
+      position: absolute;
+      bottom: 0;
+      left: 96px;
+      right: 96px;
+      height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .cap-line {
+      position: absolute;
+      padding: 12px 30px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 2.5px solid #1d2129;
+      color: #1d2129;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      line-height: 1.25;
+      white-space: nowrap;
+      box-shadow: 0 10px 24px rgba(29, 33, 41, 0.12);
+      opacity: 0;
+    }
+
+    .cap-em {
+      background: #ffe872;
+      padding: 1px 8px;
+      border-radius: 6px;
+    }
+
+    .chapter-bar {
+      position: absolute;
+      left: 64px;
+      right: 64px;
+      bottom: 14px;
+      height: 38px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 2px solid #1d2129;
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ch-track {
+      position: relative;
+      height: 6px;
+      width: 100%;
+      background: rgba(29, 33, 41, 0.1);
+    }
+
+    .ch-progress-fill {
+      position: absolute;
+      inset: 0;
+      background: #1842b8;
+      transform-origin: 0% 50%;
+    }
+
+    .ch-labels {
+      flex: 1;
+      display: flex;
+    }
+
+    .ch-seg {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 17px;
+      font-weight: 700;
+      color: #5a606c;
+      border-right: 1.5px dashed rgba(29, 33, 41, 0.25);
+    }
+
+    .ch-seg:last-child {
+      border-right: none;
+    }
+
+    .ch-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(29, 33, 41, 0.28);
+    }
+  </style>
+
+  <div id="root" data-composition-id="captions-layer" data-width="1920" data-height="1080" data-safe-bottom="150">
+    <div id="cap-shell" class="clip" data-start="0" data-duration="12" data-track-index="0" data-layout-allow-caption-zone>
+      <div id="cap-wrap">
+        <div class="cap-zone">
+          <div id="cap-1" class="cap-line">由 <span class="cap-em">scripts/build_hyperframes_subtitles.py</span> 自动生成</div>
+          <div id="cap-2" class="cap-line">传入 <span class="cap-em">showSubtitles=false</span> 即刻切为 1+2 混拼无字裸片</div>
+        </div>
+      </div>
+      <div id="chapter-bar" class="chapter-bar" data-layout-allow-caption-zone>
+        <div class="ch-track"><div id="ch-progress-fill" class="ch-progress-fill"></div></div>
+        <div class="ch-labels">
+          <div id="ch-seg-1" class="ch-seg"><span class="ch-dot"></span><span>机制总览</span></div>
+          <div id="ch-seg-2" class="ch-seg"><span class="ch-dot"></span><span>双模输出</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const vars = window.__compositionVariables || {};
+    const showSubtitles = vars.showSubtitles !== undefined ? Boolean(vars.showSubtitles) : true;
+    const showChapters = vars.showChapters !== undefined ? Boolean(vars.showChapters) : true;
+
+    if (!showSubtitles) {
+      gsap.set(["#cap-wrap", "#chapter-bar"], { opacity: 0 });
+    } else {
+      const cues = [
+        { id: "#cap-1", s: 0.2, e: 5.8 },
+        { id: "#cap-2", s: 6.0, e: 11.7 },
+      ];
+      cues.forEach((c) => {
+        gsap.set(c.id, { opacity: 0, y: 10 });
+        tl.to(c.id, { opacity: 1, y: 0, duration: 0.14, ease: "power2.out" }, c.s);
+        tl.to(c.id, { opacity: 0, y: -6, duration: 0.12, ease: "power2.in" }, c.e - 0.12);
+      });
+      if (!showChapters) {
+        gsap.set("#chapter-bar", { opacity: 0 });
+      } else {
+        gsap.set("#ch-progress-fill", { scaleX: 0 });
+        tl.to("#ch-progress-fill", { scaleX: 1, duration: 12, ease: "none" }, 0);
+        tl.set("#ch-seg-1", { backgroundColor: "#eef5ff", color: "#1842b8" }, 0);
+        tl.set("#ch-seg-1", { backgroundColor: "transparent", color: "#5a606c" }, 6.0);
+        tl.set("#ch-seg-2", { backgroundColor: "#eef5ff", color: "#1842b8" }, 6.0);
+      }
+    }
+
+    window.__timelines["captions-layer"] = tl;
+    tl.seek(0);
+  </script>
+</template>

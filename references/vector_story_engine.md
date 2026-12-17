@@ -209,3 +209,19 @@ function setModelRig(pfx, cfg) {
 - **停帧时间点必须落在动作完全落位之后**：点击步骤按钮跳到 `data-*p` 时，该拍的关键结论文字、红叉或绿勾必须已经达到 `opacity = 1` 且 `drawStr = 1`（绝不停在半透明或只画了一半的叉号上）。
 - **退场元素彻底清零，不留鬼影**：被剪掉或扫飞的旧块要淡到 `opacity: 0`，避免在底部标题或容器边框旁留下浅红残影。
 - **SVG 禁用系统彩色 Emoji，严格隔离按钮选择器**：车票、相机、剪刀、秒表等小物件统一用 2–4 条矢量 `<path>` / `<rect>` / `<circle>` 绘制；多页共用 `.btn-step` 样式时，每页 JS 只能查自己专属属性（如 `.btn-step[data-s2p]`），严禁全局 `querySelectorAll('.btn-step')`。
+
+## 5. 一源双出时钟桥接（v2.3.0：网页交互 ↔ HyperFrames 4K 视频）
+
+`renderFn(p)` / `renderScene(t)` 本质上是纯粹的确定性时间函数，因此同一段矢量物理动画无需重写，即可同时驱动两种模式（完整规范见 [dual_mode_engine.md](dual_mode_engine.md)）：
+
+- **模式 A（交互 HTML）**：接入 [starter_template.html](starter_template.html) 内置的 `createDualClock({ beats, onRender })`（支持点击画布 / 空格 / 方向键逐拍推进），或沿用上方 `makeStoryPlayer` 自动循环 + 步骤按钮。
+- **模式 B（HyperFrames 4K 视频）**：将同一个 `renderScene(t)` 放进子合成 `<template>`，用暂停的 GSAP 时间轴线性推进 `clock.t`：
+  ```js
+  const tl = gsap.timeline({ paused: true });
+  const clock = { t: 0 };
+  tl.to(clock, { t: DURATION, duration: DURATION, ease: "none", onUpdate: () => renderScene(clock.t) }, 0);
+  window.__timelines["stage-layer"] = tl;
+  renderScene(0);
+  tl.seek(0);
+  ```
+- 若需手绘纸感线条微颤（Line Boil），采用确定性 `Math.floor(t * 6) % 2` 替代随机抖动，确保 HyperFrames 多核并发逐帧渲染时画面完全一致。

@@ -1,6 +1,6 @@
-# 实验室方格纸标准组件速查卡（Component Cheatsheet v2.2.1）
+# 实验室方格纸标准组件速查卡（Component Cheatsheet v2.3.0）
 
-本速查卡沉淀 6 类基础标准讲解页 + 1 类可选增强组件（透明拆层轻视差页）的标准版式、字数预算、可直接套用的 HTML / CSS / JS 骨架与常见坑点。制作新页面时，**先按本页叙事职责选组件并套用规范骨架，再在「可扩展创意位」上做每期专属的隐喻与视觉变化**——兼顾稳定交付下限与创意上限。
+本速查卡沉淀 6 类基础标准讲解页 + 1 类可选增强组件（透明拆层轻视差页）的标准版式、字数预算、可直接套用的 HTML / CSS / JS 骨架与常见坑点。制作新页面时，**先按本页叙事职责选组件并套用规范骨架，再结合风格卡（[styles/README.md](../styles/README.md)）与双模时钟（[dual_mode_engine.md](dual_mode_engine.md)）在「可扩展创意位」上做每期专属的隐喻与视觉变化**——兼顾稳定交付下限与创意上限。
 
 > 所有骨架默认复用 [starter_template.html](starter_template.html) 的 CSS 变量（`--bg`、`--grid`、`--ink`、`--muted`、`--hair`、`--accent`、`--fh`、`--fhbar`、`--hl`、`--hand`、`--ui`、`--mono`）与开放方格纸底纹，**零外部 CDN、零冗余灰底卡片套娃**。
 
